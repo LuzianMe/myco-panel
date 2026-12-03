@@ -18,10 +18,10 @@ test('only notes count as notes', () => {
 test('shell commands name notes only when they point at the repository', () => {
   const of = (command: string, cwd = '/home/u') => notesInCommand(LAY, command, cwd, '/home/u')
   expect(of('cat ~/lab/myco-notes/network.md')).toEqual(['myco-notes/network.md'])
-  expect(of('cd /home/u/lab && sed -n 1p myco-notes/pve.md AGENTS.md')).toEqual(['myco-notes/pve.md', 'AGENTS.md'])
+  expect(of('cd /home/u/lab && sed -n 1p myco-notes/server.md AGENTS.md')).toEqual(['myco-notes/server.md', 'AGENTS.md'])
   expect(of('grep x runbook.md', '/home/u/lab/myco-notes')).toEqual(['myco-notes/runbook.md'])
   expect(of('cat README.md', '/home/u/code')).toEqual([])
-  expect(of('ssh pve cat /home/u/lab/myco-notes/pve.md')).toEqual([])
+  expect(of('ssh box cat /home/u/lab/myco-notes/server.md')).toEqual([])
 })
 
 test('a note keeps the strongest use and moves to the front', () => {
@@ -261,7 +261,7 @@ test('freshness, searches and the fix request', () => {
   const out = '# search: x (2 note(s))\n\n- `n/a.md` [9.0]: about\n    3: text\n- `n/b.md` [2.0]: more\n'
   expect(searchHits('tools/search --limit 5 "backup copy" | head', out)).toEqual({ query: 'backup copy', paths: ['n/a.md', 'n/b.md'] })
   expect(searchHits('cat n/a.md', out)).toBe(undefined)
-  expect(searchHits('ssh pve tools/search x', out)).toBe(undefined)
+  expect(searchHits('ssh box tools/search x', out)).toBe(undefined)
   expect(fixRequest(open, '/r')).toContain('sync log 1, not committed 1')
 
   const graph = buildGraph({ 'n/a.md': 'x' })

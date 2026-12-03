@@ -1,46 +1,87 @@
-# MyCo-Panel (prototype)
+# MyCo-Panel
 
-A Claude Code mod: a pane beside the chat for a [Myco Notes](https://github.com/LuzianMe/myco-notes) repository.
-The name reads as "my co-panel": it sits beside you and helps keep the notes alive.
-It is a separate add-on; Myco Notes itself stays agent-neutral and does not depend on it.
+*My co-panel: it sits beside the chat, shows what your agent is doing with your notes, and reminds you to keep them
+alive.*
+
+A [Claude Code](https://claude.com/claude-code) mod for [Myco Notes](https://github.com/LuzianMe/myco-notes)
+repositories. It is a separate add-on: Myco Notes stays agent-neutral and does not depend on it.
+
+![The panel: a mycelium map of the notes with the note in use, the same map in a short pane, the notes used with why, and a table of what needs attention](assets/screens.png)
+
+*Drawn by the panel's own code from an invented bakery's notes. The app's fonts and sizing differ a little.*
 
 ## What it shows
-- **Colony** (desktop, not terminal): one mycelium strand per area (the folder when a note has no `area:`) growing
-  from the center and forking, with hubs and used notes sitting on the strands and this turn's trail in order.
-  Under it (beside it in a short pane): the note in use with what you asked, the few notes before it fading with age,
-  and the counts. The `motion` option `still` stops all movement. `/myco-panel size` shows the size last drawn.
-- The map is drawn to the pane: text and cards keep one size, the colony takes the room left, and a short wide pane
-  puts the card beside it; in a narrow short pane the counts stand beside the card.
-- **Used:** the notes under the request they served, each with the step Claude described or the search made, else
-  the note's own `summary:`. The request is your first typed line, kept in the session only; this is a record of
-  what happened, not a reading of Claude's reasons.
-- **To look at:** a table grouped by kind: uncommitted notes, a missing sync-log line, passed follow-up and review
-  dates, missing references, other lint warnings, unsorted inbox entries. Checked when a turn ends and on ↻.
-- The map's header says whether the notes are saved (uncommitted notes, a missing sync line, else the age of the
-  last commit); a tall pane also lists the last three commits.
-- The kit's `search` run in a shell counts its first three results as used.
-- **Fix these…** on To look at adds a request to your message box. It sends nothing.
-- **Changes:** the last 40 commits with their age, under the saved-or-not line.
-- **Links:** `/myco-panel map URL` saves where your notes map is served (kept on this computer, per repository). The
-  desktop app can only click an `https` address.
-- "in shell" means a shell command named the file; this is a best guess and misses reads through wildcards or `cd`
-  into a folder.
+| Tab | What is there |
+|---|---|
+| **Map** | One mycelium strand per area of your notes (`area:` in a note's header, else its folder), with the best-linked and used notes on it. The note in use, what you asked and the step behind it; earlier notes fading with age; counts; whether the notes are committed; the latest commits when there is room. |
+| **Used** | The notes this session read, edited or searched, grouped under the request they served. |
+| **To look at** | Uncommitted notes, a missing sync-log line, passed follow-up and review dates, missing references, other lint warnings, unsorted inbox entries. **Fix these…** puts a request in your message box. Nothing is sent until you send it. |
+| **Changes** | The last 40 commits with their age. |
+| **Links** | Links to your served notes map, if you give its address. |
 
-## Use
-`/myco-panel` opens it; `/myco-panel FOLDER` points it at a repository. It also finds one from the session's folder,
-the `notesRoot` option, or the first note a file tool touches.
+The layout follows the pane: tall, short, narrow or wide. A narrow pane shortens two tab names to **Look** and **Log**.
 
-## What it runs
-It changes nothing in the repository. It runs `git status` and `git log` there, and `notes-lint.py` from the **installed** Myco Notes
-plugin (never a script from the repository), with `python3 -I`. Needs the myco-notes plugin, git and python3.
-No network.
+## You need
+- A Claude Code version with mods (built on 2.1.33x).
+- The [myco-notes](https://github.com/LuzianMe/myco-notes) plugin, and a repository set up with it.
+- `git` and `python3` where the session runs.
+
+## Install
+In Claude Code:
+
+```
+/plugin marketplace add LuzianMe/myco-panel
+/plugin install myco-panel@myco-panel
+```
+
+Then start a new session. The panel opens by itself in a notes repository. From anywhere else:
+
+```
+/myco-panel /path/to/your/notes
+```
+
+To have it find your notes from every session, set the **Notes repository** option of the plugin.
+
+To update: `/plugin marketplace update myco-panel`, then update the plugin from `/plugin`. To remove:
+`/plugin uninstall myco-panel@myco-panel`.
+
+## Commands and options
+| Command | Does |
+|---|---|
+| `/myco-panel` | Opens the panel and checks again. |
+| `/myco-panel FOLDER` | Points it at a notes repository. |
+| `/myco-panel map URL` | Saves where your notes map is served. Without a URL, forgets it. |
+| `/myco-panel size` | Says the pane size last drawn, for bug reports. |
+
+| Option | Default | Does |
+|---|---|---|
+| `notesRoot` | empty | The notes repository to use when the session does not start inside one. |
+| `motion` | `calm` | `still` stops all movement. |
+| `openAtStart` | `true` | `false`: only the command opens the panel. |
+
+## What it runs, reads and keeps
+- **It never changes your notes repository.**
+- Runs `git status` and `git log` there, and `notes-lint.py` of the **installed** myco-notes plugin (never a script
+  from the repository), with `python3 -I`.
+- Reads your notes, `.myco-notes.conf`, and Claude Code's list of installed plugins (to find that lint).
+- Watches the session's file tools and shell commands to see which notes were used.
+- Keeps the first line of your request in the session's state, and the map address on your computer.
+- Makes no network requests of its own.
+- Use it with repositories you trust: running `git` in a folder follows that folder's git settings.
+
+## Limits
+- The map and tables need a graphical surface; the terminal gets text.
+- Colours are chosen for a dark theme.
+- "in shell" under Used is a best guess: it misses reads through wildcards or `cd` into a folder.
+- The desktop app can only click an `https` map link; other addresses can be copied.
+- Tried in the Claude desktop app with sessions on Linux. macOS and Windows sessions are not tried.
+- "Why" under a note records what you asked and what Claude was doing. It is not Claude's reasoning.
 
 ## Develop
 `claude plugin validate .` and `claude plugin test .`
 
-## Install
-From a copy of this repository: `claude plugin marketplace add /path/to/myco-panel`, then
-`claude plugin install myco-panel@myco-panel --config notesRoot=/path/to/your/notes`.
+To try a local copy: `claude plugin marketplace add /path/to/myco-panel`, then
+`claude plugin install myco-panel@myco-panel`.
 
 ## License
-Apache 2.0, see `LICENSE`.
+Apache 2.0, see [LICENSE](LICENSE).

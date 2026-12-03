@@ -3,6 +3,6 @@
   "owner": { "name": "Luzian" },
   "metadata": { "description": "MyCo-Panel, a companion pane for Myco Notes." },
   "plugins": [
-    { "name": "myco-panel", "source": "./", "description": "A pane beside the chat for a Myco Notes repository. Reads only." }
+    { "name": "myco-panel", "source": "./", "description": "A pane beside the chat for a Myco Notes repository. Never changes your notes." }
   ]
 }
