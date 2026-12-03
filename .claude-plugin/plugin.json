@@ -33,7 +33,7 @@
       "type": "boolean",
       "title": "Open the pane by itself",
       "default": true,
-      "description": "Open when a notes repository is found. Off: only /myco-panel opens it."
+      "description": "Open when a notes repository is found, or to ask for one. Off: the panel does not open when a session starts."
     }
   }
 }
