@@ -41,6 +41,9 @@ const graphAtom = atom({ plugin: 'myco-panel', key: 'graph' } as const, null as 
 const trailAtom = atom({ plugin: 'myco-panel', key: 'trail' } as const, [] as string[], { shape: 'trail-1' })
 const askAtom = atom({ plugin: 'myco-panel', key: 'ask' } as const, '', { shape: 'ask-1' })
 const mapAtom = atom({ plugin: 'myco-panel', key: 'mapUrl' } as const, '', { shape: 'map-1' })
+const askedAtom = atom({ plugin: 'myco-panel', key: 'mapAsked' } as const, false, { shape: 'asked-1' })
+const editingAtom = atom({ plugin: 'myco-panel', key: 'isEditingMap' } as const, false, { shape: 'editing-1' })
+const errorAtom = atom({ plugin: 'myco-panel', key: 'setupError' } as const, '', { shape: 'error-1' })
 const runningAtom = atom({ plugin: 'myco-panel', key: 'isRunning' } as const, false, { shape: 'running-1' })
 const viewAtom = atom({ plugin: 'myco-panel', key: 'view' } as const, 'map' as 'map' | 'used' | 'look' | 'changes' | 'links', {
   shape: 'view-3',
@@ -51,6 +54,8 @@ const pageAtom = atom({ plugin: 'myco-panel', key: 'page' } as const, 0, { shape
 const ROW_PX = 20
 const COLUMN_PX = 8
 let lastSize = 'not drawn yet'
+/** The map address given at install, used while a repository has none saved of its own. */
+let installMap = ''
 
 let running = false
 let again = false
@@ -184,9 +189,33 @@ async function adopt($: EngineInterface, root: string): Promise<void> {
     await update($, statusAtom, () => null)
     await update($, graphAtom, () => null)
   }
+  // A saved empty address means it was skipped or removed: do not ask again.
   const saved = await $.store.get(`map:${root}`).catch(() => undefined)
-  await update($, mapAtom, () => (typeof saved === 'string' ? saved : ''))
+  await update($, mapAtom, () => (typeof saved === 'string' ? saved : installMap))
+  await update($, askedAtom, () => typeof saved === 'string' || installMap !== '')
   $.clock.after(0, () => void refresh($))
+}
+
+/** Remembers the folder, so later sessions find it from anywhere. Answers why not, or ''. */
+async function saveFolder($: EngineInterface, typed: string): Promise<string> {
+  const path = absolute(typed.trim(), await $.session.cwd(), await homeOf($))
+  const root = typed.trim() ? await findRoot($, path) : undefined
+  if (!root) return typed.trim() ? `No ${CONF} in ${path} or above it.` : 'Type the folder of your notes.'
+  await $.store.set('root', root)
+  await adopt($, root)
+  return ''
+}
+
+/** An empty address is kept too: it means "none, stop asking". Answers why not, or ''. */
+async function saveMap($: EngineInterface, typed: string): Promise<string> {
+  const url = typed.trim()
+  if (url && !/^https?:\/\/\S+$/.test(url)) return 'Type a web address starting with https:// or http://'
+  const root = await read($, rootAtom)
+  await $.store.set(`map:${root}`, url)
+  await update($, mapAtom, () => url)
+  await update($, askedAtom, () => true)
+  await update($, editingAtom, () => false)
+  return ''
 }
 
 async function record(
@@ -231,6 +260,7 @@ export const register: Register = (on, options) => {
   const configured = typeof options.notesRoot === 'string' ? options.notesRoot.trim() : ''
   const openAtStart = options.openAtStart !== false
   const isStill = options.motion === 'still'
+  installMap = typeof options.mapUrl === 'string' && /^https?:\/\//.test(options.mapUrl.trim()) ? options.mapUrl.trim() : ''
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -240,14 +270,16 @@ export const register: Register = (on, options) => {
     })
     const kept = await read($, rootAtom)
     const home = await homeOf($)
+    const remembered = await $.store.get('root').catch(() => undefined)
     const root =
       kept ||
       (await findRoot($, await $.session.cwd())) ||
-      (configured ? await findRoot($, absolute(configured, '/', home)) : undefined)
-    if (root) {
-      await adopt($, root)
-      if (openAtStart) void $.ui.open({ id: PANE, title: 'MyCo-Panel' })
-    }
+      (configured ? await findRoot($, absolute(configured, '/', home)) : undefined) ||
+      (typeof remembered === 'string' ? await findRoot($, remembered) : undefined)
+    if (root) await adopt($, root)
+    // With no repository yet the pane opens to ask for one, until "Not now".
+    const isDismissed = !root && (await $.store.get('setupDismissed').catch(() => undefined)) === true
+    if (openAtStart && !isDismissed) void $.ui.open({ id: PANE, title: 'MyCo-Panel' })
     return next(e)
   })
 
@@ -260,14 +292,14 @@ export const register: Register = (on, options) => {
       if (!root) return { text: 'Point the panel at a repository first: /myco-panel FOLDER' }
       const url = map[1] ?? ''
       if (url && !/^https?:\/\//.test(url)) return { text: 'Give a web address: /myco-panel map https://…' }
-      await $.store.set(`map:${root}`, url)
-      await update($, mapAtom, () => url)
+      await saveMap($, url)
       return { text: url ? `Map address saved for ${root}` : 'Map address removed.' }
     }
     if (wanted) {
       const path = absolute(wanted, await $.session.cwd(), await homeOf($))
       const root = await findRoot($, path)
       if (!root) return { text: `No ${CONF} in ${path} or above it.` }
+      await $.store.set('root', root)
       await adopt($, root)
     } else {
       $.clock.after(0, () => void refresh($))
@@ -323,17 +355,52 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Button, Link, Text } = $.ui.resolve(e)
+    const { Box, Button, Input, Link, Text } = $.ui.resolve(e)
     const root = await read($, rootAtom)
+    const setupError = await read($, errorAtom)
     if (!root) {
+      const hasKit = (await installedLint($).catch(() => undefined)) !== undefined
       return (
-        <Box flexDirection="column">
-          <Text>No notes repository yet.</Text>
-          <Text dimColor>Type /myco-panel FOLDER, or read a note and it is found.</Text>
+        <Box flexDirection="column" gap={1}>
+          <Text bold>Set up MyCo-Panel</Text>
+          <Text>Which folder holds your Myco Notes? It has a {CONF} file.</Text>
+          <Input
+            key="folder"
+            label="Notes folder"
+            placeholder="~/my-project"
+            submitLabel="save"
+            onSubmit={async value => {
+              const why = await saveFolder($, value)
+              await update($, errorAtom, () => why)
+            }}
+          />
+          {setupError ? <Text color="warning">{setupError}</Text> : null}
+          {!hasKit && (
+            <Box flexDirection="column">
+              <Text color="warning">The myco-notes plugin is not installed. In Claude Code:</Text>
+              <Text>/plugin marketplace add LuzianMe/myco-notes</Text>
+              <Text>/plugin install myco-notes@myco-notes</Text>
+              <Text dimColor>No notes yet? Then open your project and say "start the myco notes here".</Text>
+            </Box>
+          )}
+          <Box>
+            <Button
+              key="later"
+              plain
+              dimColor
+              label="Not now"
+              onPress={async () => {
+                await $.store.set('setupDismissed', true)
+                await $.ui.close({ id: PANE })
+              }}
+            />
+          </Box>
         </Box>
       )
     }
 
+    const isAsked = await read($, askedAtom)
+    const isEditing = await read($, editingAtom)
     const used = await read($, usedAtom)
     const status = await read($, statusAtom)
     const graph = await read($, graphAtom)
@@ -347,6 +414,40 @@ export const register: Register = (on, options) => {
           <Text dimColor>
             {used.length} used · {status ? `${status.items.length} to look at` : 'checking'}
           </Text>
+        </Box>
+      )
+    }
+
+    // Asked once per repository; the Links tab can change it later.
+    if (!isAsked || isEditing) {
+      const current = await read($, mapAtom)
+      return (
+        <Box flexDirection="column" gap={1}>
+          <Text bold>{isEditing ? 'Notes map address' : 'One more thing (optional)'}</Text>
+          <Text>If your notes map is served somewhere, paste its address for the Links tab.</Text>
+          <Input
+            key="map"
+            label="Map address"
+            placeholder="https://…"
+            value={current}
+            submitLabel="save"
+            onSubmit={async value => {
+              const why = await saveMap($, value)
+              await update($, errorAtom, () => why)
+            }}
+          />
+          {setupError ? <Text color="warning">{setupError}</Text> : null}
+          <Box>
+            <Button
+              key="skip"
+              label={isEditing ? 'Cancel' : 'Skip'}
+              onPress={async () => {
+                await update($, errorAtom, () => '')
+                if (isEditing) await update($, editingAtom, () => false)
+                else await saveMap($, '')
+              }}
+            />
+          </Box>
         </Box>
       )
     }
@@ -554,7 +655,10 @@ export const register: Register = (on, options) => {
             <Text dimColor wrap="truncate-middle">
               {mapUrl}
             </Text>
-            <Button key="copy" label="Copy address" onPress={() => $.ui.copy({ text: mapUrl })} />
+            <Box gap={1}>
+              <Button key="copy" label="Copy address" onPress={() => $.ui.copy({ text: mapUrl })} />
+              <Button key="change" plain label="Change" onPress={() => update($, editingAtom, () => true)} />
+            </Box>
             {e.surface !== 'terminal' && !mapUrl.startsWith('https:') && (
               <Text color="warning">Only an https address can be clicked here; copy this one instead.</Text>
             )}
@@ -562,8 +666,8 @@ export const register: Register = (on, options) => {
         )}
         {view === 'links' && mapUrl === '' && (
           <Box flexDirection="column">
-            <Text>No map address yet.</Text>
-            <Text dimColor>Type /myco-panel map https://… with where your notes map is served.</Text>
+            <Text>No map address.</Text>
+            <Button key="change" label="Add one" onPress={() => update($, editingAtom, () => true)} />
           </Box>
         )}
 

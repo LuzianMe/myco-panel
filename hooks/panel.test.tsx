@@ -280,3 +280,53 @@ test('commits wrap to two lines and page by height', () => {
   for (const page of pages) expect(drawChanges(page, 376).height <= 300).toBe(true)
   expect(drawChanges(pages[0]!, 376).source).toContain('&lt;b&gt;')
 })
+
+test('first run asks for the folder, then the map, and remembers both', async ($, on) => {
+  mock.clock(on)
+  mock.env(on, { HOME: '/home/u' })
+  const kept: Record<string, unknown> = {}
+  const opened: string[] = []
+  on('command.register', () => ({ value: { command: 'myco-panel' } }))
+  on('ui.open', (_, e) => {
+    opened.push(e.id)
+    return { value: { isPlaced: true } }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.cwd', () => ({ value: '/tmp' }))
+  on('store.get', (_, e) => ({ value: kept[e.key] as never }))
+  on('store.set', (_, e) => {
+    kept[e.key] = e.value
+    return { value: undefined as never }
+  })
+  on('fs.exists', (_, e) => ({ value: e.path === '/home/u/lab/.myco-notes.conf' }))
+  on('fs.read', () => {
+    throw new Error('ENOENT')
+  })
+  on('fs.list', () => ({ value: [] }))
+
+  await $.session.start({ cwd: '/tmp', surface: 'desktop', isInteractive: true })
+  expect(opened.length).toBe(1)
+  const ui = await $.ui.mount({
+    plugin: 'myco-panel',
+    surface: 'desktop',
+    component: 'Pane',
+    requestId: 'myco-panel',
+    props: { title: 'MyCo-Panel', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+  })
+  expect(await ui.find({ type: 'Text', text: /not installed/ })).toBeDefined()
+  await ui.input({ key: 'folder', text: '/nowhere' })
+  expect(await ui.find({ type: 'Text', text: /No \.myco-notes\.conf/ })).toBeDefined()
+  await ui.input({ key: 'folder', text: '~/lab' })
+  expect(kept.root).toBe('/home/u/lab')
+  await ui.input({ key: 'map', text: 'not an address' })
+  expect(await ui.find({ type: 'Text', text: /web address/ })).toBeDefined()
+  expect('map:/home/u/lab' in kept).toBe(false)
+  await ui.press({ key: 'skip' })
+  expect(kept['map:/home/u/lab']).toBe('')
+  await ui.press({ key: 'links' })
+  await ui.press({ key: 'change' })
+  await ui.input({ key: 'map', text: 'https://x.lan/map/index.html' })
+  expect(kept['map:/home/u/lab']).toBe('https://x.lan/map/index.html')
+  expect(await ui.find({ type: 'Link' })).toBeDefined()
+  await ui.unmount()
+})

@@ -22,6 +22,9 @@ declare module 'claude-code' {
       page: Shaped<number>
       ask: Shaped<string>
       mapUrl: Shaped<string>
+      mapAsked: Shaped<boolean>
+      isEditingMap: Shaped<boolean>
+      setupError: Shaped<string>
     }
   }
 }

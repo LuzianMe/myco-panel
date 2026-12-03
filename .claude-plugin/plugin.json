@@ -16,6 +16,12 @@
       "default": "",
       "description": "Folder with .myco-notes.conf, used when the session does not start inside one. Empty: found from the session's folder or the files it touches."
     },
+    "mapUrl": {
+      "type": "string",
+      "title": "Notes map address (optional)",
+      "default": "",
+      "description": "Where your notes map is served, for the Links tab. Empty: the panel asks once, and you can skip it."
+    },
     "motion": {
       "type": "string",
       "title": "Motion",

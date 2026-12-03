@@ -34,13 +34,17 @@ In Claude Code:
 /plugin install myco-panel@myco-panel
 ```
 
-Then start a new session. The panel opens by itself in a notes repository. From anywhere else:
+Then start a new session. The panel opens by itself.
 
-```
-/myco-panel /path/to/your/notes
-```
+### First run
+The panel asks only for what it is missing:
+1. **Your notes folder**, if the session does not start inside one. It is checked and remembered for later sessions.
+   **Not now** closes the card and stops it opening by itself outside a notes repository.
+2. **Your notes map address**, once per repository and optional: **Skip** and it does not ask again. The Links tab can
+   add or change it later.
 
-To have it find your notes from every session, set the **Notes repository** option of the plugin.
+If the myco-notes plugin is missing, the first card says so and how to install it. Installing may also offer the same
+two settings as plugin options; leave them empty and the panel asks instead.
 
 To update: `/plugin marketplace update myco-panel`, then update the plugin from `/plugin`. To remove:
 `/plugin uninstall myco-panel@myco-panel`.
@@ -56,6 +60,7 @@ To update: `/plugin marketplace update myco-panel`, then update the plugin from 
 | Option | Default | Does |
 |---|---|---|
 | `notesRoot` | empty | The notes repository to use when the session does not start inside one. |
+| `mapUrl` | empty | Where your notes map is served. An address saved in the panel wins over this. |
 | `motion` | `calm` | `still` stops all movement. |
 | `openAtStart` | `true` | `false`: only the command opens the panel. |
 
@@ -65,7 +70,8 @@ To update: `/plugin marketplace update myco-panel`, then update the plugin from 
   from the repository), with `python3 -I`.
 - Reads your notes, `.myco-notes.conf`, and Claude Code's list of installed plugins (to find that lint).
 - Watches the session's file tools and shell commands to see which notes were used.
-- Keeps the first line of your request in the session's state, and the map address on your computer.
+- Keeps the first line of your request in the session's state. Your notes folder, map address and **Not now** are kept
+  on your computer.
 - Makes no network requests of its own.
 - Use it with repositories you trust: running `git` in a folder follows that folder's git settings.
 
