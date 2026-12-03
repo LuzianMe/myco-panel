@@ -1,0 +1,604 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
+
+import type { Graph, Item, Status, Use, Used } from '../types'
+import {
+  COLORS,
+  absolute,
+  addUse,
+  ago,
+  askOf,
+  commitsOf,
+  fixRequest,
+  freshness,
+  searchHits,
+  changedPaths,
+  gitItems,
+  layout,
+  noteOf,
+  notesInCommand,
+  parseLint,
+  rows as warningRows,
+  shortName,
+  unsorted,
+  type Layout,
+} from './notes'
+import { areasOf, buildGraph, draw, PALETTE } from './graph'
+import { changePages, drawChanges, drawLook, drawUsed, lookPages, usedPages, type Entry } from './tables'
+
+const PANE = 'myco-panel'
+const CONF = '.myco-notes.conf'
+
+const rootAtom = atom({ plugin: 'myco-panel', key: 'root' } as const, '', { shape: 'root-1' })
+const usedAtom = atom({ plugin: 'myco-panel', key: 'used' } as const, [] as Used[], { shape: 'used-4' })
+const statusAtom = atom({ plugin: 'myco-panel', key: 'status' } as const, null as Status | null, {
+  shape: 'status-2',
+})
+const graphAtom = atom({ plugin: 'myco-panel', key: 'graph' } as const, null as Graph | null, {
+  shape: 'graph-2',
+})
+
+const trailAtom = atom({ plugin: 'myco-panel', key: 'trail' } as const, [] as string[], { shape: 'trail-1' })
+const askAtom = atom({ plugin: 'myco-panel', key: 'ask' } as const, '', { shape: 'ask-1' })
+const mapAtom = atom({ plugin: 'myco-panel', key: 'mapUrl' } as const, '', { shape: 'map-1' })
+const runningAtom = atom({ plugin: 'myco-panel', key: 'isRunning' } as const, false, { shape: 'running-1' })
+const viewAtom = atom({ plugin: 'myco-panel', key: 'view' } as const, 'map' as 'map' | 'used' | 'look' | 'changes' | 'links', {
+  shape: 'view-3',
+})
+const pageAtom = atom({ plugin: 'myco-panel', key: 'page' } as const, 0, { shape: 'page-1' })
+
+/** A desktop pane's cell, in CSS pixels, as measured on a screenshot: only the drawing's shape depends on it. */
+const ROW_PX = 20
+const COLUMN_PX = 8
+let lastSize = 'not drawn yet'
+
+let running = false
+let again = false
+
+const homeOf = async ($: EngineInterface) => (await $.env.get('HOME')) ?? ''
+
+async function layoutAt($: EngineInterface, root: string): Promise<Layout | undefined> {
+  const conf = await $.fs.read(`${root}/${CONF}`).catch(() => undefined)
+  return conf === undefined ? undefined : layout(root, conf)
+}
+
+/** The nearest folder at or above `from` that is a notes repository. */
+async function findRoot($: EngineInterface, from: string): Promise<string | undefined> {
+  let dir = from
+  while (dir !== '/' && dir !== '') {
+    if (await $.fs.exists(`${dir}/${CONF}`).catch(() => false)) return dir
+    dir = dir.slice(0, dir.lastIndexOf('/')) || '/'
+  }
+  return undefined
+}
+
+/** notes-lint of the installed Myco Notes plugin, never a script from the repository being read. */
+async function installedLint($: EngineInterface): Promise<string | undefined> {
+  const config = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${await homeOf($)}/.claude`
+  const text = await $.fs.read(`${config}/plugins/installed_plugins.json`).catch(() => undefined)
+  if (text === undefined) return undefined
+  const plugins = (JSON.parse(text) as { plugins?: Record<string, { installPath?: string }[]> }).plugins ?? {}
+  for (const [name, installs] of Object.entries(plugins)) {
+    if (!name.startsWith('myco-notes@')) continue
+    for (const one of installs) {
+      const lint = `${one.installPath}/skills/myco-notes/tools/notes-lint.py`
+      if (await $.fs.exists(lint).catch(() => false)) return lint
+    }
+  }
+  return undefined
+}
+
+async function check($: EngineInterface, lay: Layout): Promise<Status> {
+  const items: Item[] = []
+  let notes = 0
+  let problem = ''
+
+  const git = await $.process
+    .run(
+      ['git', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', 'status', '--porcelain', '-z', '-uall'],
+      { cwd: lay.root },
+    )
+    .catch(() => undefined)
+  if (git?.exitCode === 0) items.push(...gitItems(lay, changedPaths(git.stdout)))
+  else problem = 'git status failed'
+
+  const lint = await installedLint($).catch(() => undefined)
+  if (lint === undefined) {
+    problem = 'Myco Notes plugin not found: lint checks skipped'
+  } else {
+    const ran = await $.process
+      .run(['python3', '-I', lint, '--root', lay.root, '--quiet'], { cwd: lay.root, timeoutMs: 60000 })
+      .catch(() => undefined)
+    const report = ran && parseLint(lay, ran.stdout)
+    if (report) {
+      items.push(...report.items)
+      notes = report.notes
+    } else problem = 'notes-lint did not finish'
+  }
+
+  const inbox = `${lay.root}/${lay.notes}/inbox`
+  for (const entry of await $.fs.list(inbox).catch(() => [])) {
+    if (!/^\d{4}-\d{2}\.md$/.test(entry.name)) continue
+    const text = await $.fs.read(`${inbox}/${entry.name}`).catch(() => '')
+    items.push(...unsorted(text).map((title): Item => ({ group: 'inbox', text: title })))
+  }
+
+  const log = await $.process
+    .run(['git', '-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', 'log', '-n', '40', '--format=%ct%x1f%s'], {
+      cwd: lay.root,
+    })
+    .catch(() => undefined)
+  const commits = log?.exitCode === 0 ? commitsOf(log.stdout) : []
+
+  const at = new Date(await $.clock.now())
+  const checkedAt = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+  return { items, notes, checkedAt, problem, commits }
+}
+
+/** The current notes (not the history folders) with their text. */
+async function readNotes($: EngineInterface, lay: Layout): Promise<Record<string, string>> {
+  const texts: Record<string, string> = {}
+  const queue = [lay.notes]
+  while (queue.length > 0) {
+    const dir = queue.shift()!
+    for (const entry of await $.fs.list(`${lay.root}/${dir}`).catch(() => [])) {
+      const rel = `${dir}/${entry.name}`
+      if (entry.name.startsWith('.') || lay.skip.includes(rel) || lay.history.includes(rel)) continue
+      if (entry.kind === 'dir') queue.push(rel)
+      else if (entry.kind === 'file' && noteOf(lay, `${lay.root}/${rel}`) !== undefined) {
+        texts[rel] = await $.fs.read(`${lay.root}/${rel}`).catch(() => '')
+      }
+    }
+  }
+  return texts
+}
+
+/** One check at a time; a request made meanwhile runs once more after. */
+async function refresh($: EngineInterface): Promise<void> {
+  if (running) {
+    again = true
+    return
+  }
+  running = true
+  try {
+    do {
+      again = false
+      const root = await read($, rootAtom)
+      const lay = root ? await layoutAt($, root) : undefined
+      if (!lay) return
+      const graph = buildGraph(await readNotes($, lay))
+      await update($, graphAtom, () => graph)
+      const status = await check($, lay)
+      await update($, statusAtom, () => status)
+    } while (again)
+  } finally {
+    running = false
+  }
+}
+
+async function adopt($: EngineInterface, root: string): Promise<void> {
+  if ((await read($, rootAtom)) !== root) {
+    await update($, rootAtom, () => root)
+    await update($, usedAtom, () => [])
+    await update($, trailAtom, () => [])
+    await update($, statusAtom, () => null)
+    await update($, graphAtom, () => null)
+  }
+  const saved = await $.store.get(`map:${root}`).catch(() => undefined)
+  await update($, mapAtom, () => (typeof saved === 'string' ? saved : ''))
+  $.clock.after(0, () => void refresh($))
+}
+
+async function record(
+  $: EngineInterface,
+  openAtStart: boolean,
+  files: string[],
+  use: Use,
+  shell?: string,
+  doing?: string,
+): Promise<void> {
+  const home = await homeOf($)
+  const cwd = await $.session.cwd()
+  let root = await read($, rootAtom)
+  if (!root) {
+    for (const file of files) {
+      const found = await findRoot($, absolute(file, cwd, home))
+      if (found) {
+        await adopt($, found)
+        if (openAtStart) void $.ui.open({ id: PANE, title: 'MyCo-Panel' })
+        root = found
+        break
+      }
+    }
+  }
+  const lay = root ? await layoutAt($, root) : undefined
+  if (!lay) return
+  const notes =
+    shell !== undefined
+      ? notesInCommand(lay, shell, cwd, home)
+      : files.map(file => noteOf(lay, absolute(file, cwd, home))).filter(rel => rel !== undefined)
+  const at = await $.clock.now()
+  const ask = await read($, askAtom)
+  for (const rel of notes) {
+    // A name in a command or a test is not a note unless the file is there.
+    if (!(await $.fs.exists(`${lay.root}/${rel}`).catch(() => false))) continue
+    await update($, trailAtom, list => (list.includes(rel) ? list : [...list, rel]))
+    await update($, usedAtom, list => addUse(list, rel, use, at, { ask, doing }))
+  }
+}
+
+export const register: Register = (on, options) => {
+  const configured = typeof options.notesRoot === 'string' ? options.notesRoot.trim() : ''
+  const openAtStart = options.openAtStart !== false
+  const isStill = options.motion === 'still'
+
+  on('session.start', async ($, e, next) => {
+    await $.command.register({
+      name: 'myco-panel',
+      description: 'Show MyCo-Panel; give a folder to point it at a notes repository',
+      argumentHint: '[folder | map URL]',
+    })
+    const kept = await read($, rootAtom)
+    const home = await homeOf($)
+    const root =
+      kept ||
+      (await findRoot($, await $.session.cwd())) ||
+      (configured ? await findRoot($, absolute(configured, '/', home)) : undefined)
+    if (root) {
+      await adopt($, root)
+      if (openAtStart) void $.ui.open({ id: PANE, title: 'MyCo-Panel' })
+    }
+    return next(e)
+  })
+
+  on('command.run', { command: 'myco-panel' }, async ($, e) => {
+    const wanted = e.args.trim()
+    if (wanted === 'size') return { text: `Pane last drawn: ${lastSize}` }
+    const map = /^map(?:\s+(\S+))?$/.exec(wanted)
+    if (map) {
+      const root = await read($, rootAtom)
+      if (!root) return { text: 'Point the panel at a repository first: /myco-panel FOLDER' }
+      const url = map[1] ?? ''
+      if (url && !/^https?:\/\//.test(url)) return { text: 'Give a web address: /myco-panel map https://…' }
+      await $.store.set(`map:${root}`, url)
+      await update($, mapAtom, () => url)
+      return { text: url ? `Map address saved for ${root}` : 'Map address removed.' }
+    }
+    if (wanted) {
+      const path = absolute(wanted, await $.session.cwd(), await homeOf($))
+      const root = await findRoot($, path)
+      if (!root) return { text: `No ${CONF} in ${path} or above it.` }
+      await adopt($, root)
+    } else {
+      $.clock.after(0, () => void refresh($))
+    }
+    await $.ui.open({ id: PANE, title: 'MyCo-Panel' })
+    const root = await read($, rootAtom)
+    return { text: root ? `MyCo-Panel: ${root}` : 'MyCo-Panel opened. Point it at a repository: /myco-panel FOLDER' }
+  })
+
+  on('tool.call', async ($, e, next) => {
+    const ran = await next(e)
+    // Watching only: a failure here must never change the call's answer.
+    if (ran.deny === undefined && ran.isError !== true) {
+      try {
+        if (e.tool === 'Read') await record($, openAtStart, [e.file_path], 'read')
+        else if (e.tool === 'Edit' || e.tool === 'Write') await record($, openAtStart, [e.file_path], 'edited')
+        else if (e.tool === 'Grep' && e.path) await record($, openAtStart, [e.path], 'searched', undefined, `Searched for “${e.pattern}”`)
+        else if (e.tool === 'Bash') {
+          await record($, openAtStart, [], 'shell', e.command, e.description)
+          const stdout = (ran.result as { stdout?: string } | undefined)?.stdout ?? ''
+          const found = searchHits(e.command, stdout)
+          const root = await read($, rootAtom)
+          if (found && root) {
+            // Best last, so it ends up on top of the list.
+            const files = [...found.paths].reverse().map(path => `${root}/${path}`)
+            await record($, openAtStart, files, 'searched', undefined, `Found by searching “${found.query}”`)
+          }
+        }
+      } catch (error) {
+        $.ui.log(`myco-panel: ${String(error)}`)
+      }
+    }
+    return ran
+  })
+
+  on('turn.start', async ($, e, next) => {
+    // A subagent's start is part of the request already running.
+    if (!e.agentId) {
+      await update($, runningAtom, () => true)
+      await update($, trailAtom, () => [])
+      // A continued turn has no typed text and keeps the request before it.
+      const ask = askOf(e.text)
+      if (ask) await update($, askAtom, () => ask)
+    }
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    // A subagent's turn ends inside the main one.
+    if (!('agentId' in e && e.agentId)) await update($, runningAtom, () => false)
+    $.clock.after(0, () => void refresh($))
+    return next(e)
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Button, Link, Text } = $.ui.resolve(e)
+    const root = await read($, rootAtom)
+    if (!root) {
+      return (
+        <Box flexDirection="column">
+          <Text>No notes repository yet.</Text>
+          <Text dimColor>Type /myco-panel FOLDER, or read a note and it is found.</Text>
+        </Box>
+      )
+    }
+
+    const used = await read($, usedAtom)
+    const status = await read($, statusAtom)
+    const graph = await read($, graphAtom)
+    const now = await $.clock.now()
+    const lay = (await layoutAt($, root)) ?? layout(root, '')
+    const name = root.slice(root.lastIndexOf('/') + 1)
+    if (e.props.placement === 'widget') {
+      return (
+        <Box flexDirection="column">
+          <Text bold>{name}</Text>
+          <Text dimColor>
+            {used.length} used · {status ? `${status.items.length} to look at` : 'checking'}
+          </Text>
+        </Box>
+      )
+    }
+
+    const trail = await read($, trailAtom)
+    const isRunning = await read($, runningAtom)
+    const view = await read($, viewAtom)
+    const ask = await read($, askAtom)
+    const mapUrl = await read($, mapAtom)
+    const page = await read($, pageAtom)
+    const rows = e.props.scroll.bodyRows
+    const columns = e.props.bodyColumns
+    // Five tabs fit one row of a narrow pane only with short names.
+    const isNarrow = columns < 64
+    lastSize = `${columns} columns, ${rows} rows, ${e.props.placement}, on ${e.surface}`
+
+    // A little less than the pane, so nothing is cut at the right edge.
+    const width = Math.floor(columns * COLUMN_PX - 24)
+    // The terminal has no Svg element: it keeps the text alone.
+    let colony = null
+    if (view === 'map' && e.surface !== 'terminal' && graph && graph.notes.length > 0) {
+      const { Svg } = $.ui.resolve(e)
+      // Rows left for the drawing once the lines above it have theirs.
+      // Never taller than the pane, so nothing needs scrolling: the tabs take two rows, a problem line one more.
+      const height = Math.max(160, (rows - (status?.problem ? 3 : 2)) * ROW_PX - 8)
+      colony = (
+        <Svg
+          width={width}
+          height={height}
+          source={draw(graph, {
+            used,
+            trail,
+            isRunning,
+            isStill,
+            width,
+            height,
+            fresh: status ? freshness(status.items, status.commits, now) : undefined,
+            changes: status?.commits.map(one => ({ subject: one.subject, age: ago(now - one.at) })),
+            now,
+            label: path => shortName(lay, path),
+            title: name,
+            notes: status?.notes,
+            checkedAt: status?.checkedAt ?? '',
+            toLookAt: status?.items.length,
+            ask,
+          })}
+          alt={`Note network: ${graph.notes.length} current notes, ${used.length} used`}
+        />
+      )
+    }
+    const colorOf = (path: string) => {
+      if (!graph) return undefined
+      const area = graph.notes.find(note => note.path === path)?.area
+      const areas = areasOf(graph)
+      return (areas.find(one => one.name === area) ?? areas.find(one => one.name === 'other'))?.color ?? PALETTE[0]
+    }
+    const toLookAt = status?.items.length ?? 0
+    const lines = view === 'look' ? warningRows(status?.items ?? []) : []
+    const entries: Entry[] =
+      view === 'used'
+        ? used.map(one => {
+            const about = graph?.notes.find(note => note.path === one.path)?.summary
+            return {
+              name: shortName(lay, one.path).replace(/\.md$/, ''),
+              color: colorOf(one.path) ?? PALETTE[0]!,
+              pill: `${one.use === 'shell' ? 'in shell' : one.use}${one.count > 1 ? ` ×${one.count}` : ''}`,
+              isEdited: one.use === 'edited',
+              ask: one.why?.ask ?? '',
+              why: one.why?.doing ?? about ?? '',
+            }
+          })
+        : []
+    // A page fits the pane, so a list never needs scrolling.
+    const isDrawn = e.surface !== 'terminal'
+    const room = Math.max(140, (rows - 5) * ROW_PX)
+    const perPage = Math.max(5, rows - 5)
+    const inTens = <T,>(list: T[], size: number): T[][] =>
+      Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size))
+    const usedBook = isDrawn ? usedPages(entries, room) : inTens(entries, Math.max(2, Math.floor(perPage / 3)))
+    const lookBook = isDrawn ? lookPages(lines, room) : inTens(lines, perPage)
+    const changes = (status?.commits ?? []).map(one => ({ subject: one.subject, age: ago(now - one.at) }))
+    const saved = status ? freshness(status.items, status.commits, now) : undefined
+    const changeWidth = Math.min(width, 720)
+    // One row goes to the saved line above the list.
+    const changeBook = isDrawn ? changePages(changes, changeWidth, room - ROW_PX) : inTens(changes, perPage)
+    const book = view === 'used' ? usedBook : view === 'changes' ? changeBook : lookBook
+    const pages = Math.max(1, book.length)
+    const at = Math.min(page, pages - 1)
+    const shownUsed = usedBook[at] ?? []
+    const shownLook = lookBook[at] ?? []
+    const shownChanges = changeBook[at] ?? []
+    let history = null
+    if (view === 'changes' && e.surface !== 'terminal' && shownChanges.length > 0) {
+      const { Svg } = $.ui.resolve(e)
+      const sheet = drawChanges(shownChanges, changeWidth)
+      history = (
+        <Svg
+          width={changeWidth}
+          height={sheet.height}
+          source={sheet.source}
+          alt={shownChanges.map(one => `${one.age} ${one.subject}`).join('; ')}
+        />
+      )
+    }
+    let table = null
+    if (e.surface !== 'terminal' && (view === 'used' ? shownUsed.length : view === 'look' ? shownLook.length : 0) > 0) {
+      const { Svg } = $.ui.resolve(e)
+      // A table much wider than this puts its two columns too far apart.
+      const tableWidth = Math.min(width, 720)
+      const sheet = view === 'used' ? drawUsed(shownUsed, tableWidth) : drawLook(shownLook, tableWidth)
+      table = (
+        <Svg
+          width={tableWidth}
+          height={sheet.height}
+          source={sheet.source}
+          alt={
+            view === 'used'
+              ? shownUsed.map(one => `${one.name} (${one.pill}) ${one.ask}`).join('; ')
+              : shownLook.map(one => `${one.name} ${one.detail}`).join('; ')
+          }
+        />
+      )
+    }
+    const show = (next: 'map' | 'used' | 'look' | 'changes' | 'links') => async () => {
+      await update($, pageAtom, () => 0)
+      await update($, viewAtom, () => next)
+    }
+    const tab = (key: 'map' | 'used' | 'look' | 'changes' | 'links', label: string) => (
+      <Button key={key} label={label} variant={view === key ? 'primary' : 'secondary'} onPress={show(key)} />
+    )
+
+    return (
+      <Box flexDirection="column">
+        <Box gap={1} marginBottom={1}>
+          {tab('map', 'Map')}
+          {tab('used', `Used ${used.length}`)}
+          {tab('look', `${isNarrow ? 'Look' : 'To look at'} ${toLookAt}`)}
+          {tab('changes', isNarrow ? 'Log' : 'Changes')}
+          {tab('links', 'Links')}
+          <Button key="refresh" plain dimColor label="↻" onPress={() => refresh($)} />
+        </Box>
+        {status?.problem ? <Text color="warning">{status.problem}</Text> : null}
+
+        {view === 'map' && colony}
+        {view === 'map' && colony === null && (
+          <Text dimColor>{status ? `${name} · ${status.notes} notes` : 'Checking the notes…'}</Text>
+        )}
+
+        {view === 'used' && used.length === 0 && <Text dimColor>No note used yet.</Text>}
+        {table}
+        {view === 'used' &&
+          !isDrawn &&
+          shownUsed.map(one => (
+            <Box flexDirection="column">
+              <Text wrap="truncate-end">
+                <Text color={one.color}>● </Text>
+                <Text bold>{one.name}</Text>
+                <Text dimColor>  {one.pill}</Text>
+              </Text>
+              {one.ask ? <Text wrap="truncate-end" dimColor>  asked: {one.ask}</Text> : null}
+              {one.why ? <Text wrap="truncate-end" dimColor>  why: {one.why}</Text> : null}
+            </Box>
+          ))}
+
+        {view === 'look' && status && lines.length === 0 && <Text color="success">All clear.</Text>}
+        {view === 'look' &&
+          !isDrawn &&
+          shownLook.map(line =>
+            line.kind === 'head' ? (
+              <Text bold color={COLORS[line.group]}>
+                {line.name} · {line.detail}
+              </Text>
+            ) : (
+              <Text wrap="truncate-end">
+                <Text color={COLORS[line.group]}>▍ </Text>
+                {line.name}
+                <Text dimColor>  {line.detail}</Text>
+              </Text>
+            ),
+          )}
+
+        {view === 'changes' && saved && (
+          <Text bold color={saved.isStale ? '#ffb454' : '#a6ec6c'}>
+            {saved.text}
+          </Text>
+        )}
+        {view === 'changes' && status && changes.length === 0 && <Text dimColor>No commit yet.</Text>}
+        {view === 'changes' && history}
+        {view === 'changes' &&
+          !isDrawn &&
+          shownChanges.map(one => (
+            <Text wrap="truncate-end">
+              <Text dimColor>{one.age} </Text>
+              {one.subject}
+            </Text>
+          ))}
+
+        {view === 'links' && mapUrl !== '' && (
+          <Box flexDirection="column" gap={1}>
+            <Text bold>Notes map</Text>
+            <Link href={mapUrl} label="Open the map" />
+            {mapUrl.endsWith('index.html') && (
+              <Link href={mapUrl.replace(/index\.html$/, 'graph.html')} label="Open the mycelium view" />
+            )}
+            <Text dimColor wrap="truncate-middle">
+              {mapUrl}
+            </Text>
+            <Button key="copy" label="Copy address" onPress={() => $.ui.copy({ text: mapUrl })} />
+            {e.surface !== 'terminal' && !mapUrl.startsWith('https:') && (
+              <Text color="warning">Only an https address can be clicked here; copy this one instead.</Text>
+            )}
+          </Box>
+        )}
+        {view === 'links' && mapUrl === '' && (
+          <Box flexDirection="column">
+            <Text>No map address yet.</Text>
+            <Text dimColor>Type /myco-panel map https://… with where your notes map is served.</Text>
+          </Box>
+        )}
+
+        {(view === 'used' || view === 'look' || view === 'changes') && (pages > 1 || (view === 'look' && toLookAt > 0)) && (
+          <Box gap={1} marginTop={1}>
+            {pages > 1 && (
+              <Button key="prev" plain label="‹ Back" onPress={() => update($, pageAtom, () => Math.max(0, at - 1))} />
+            )}
+            {pages > 1 && (
+              <Text dimColor>
+                {at + 1} of {pages}
+              </Text>
+            )}
+            {pages > 1 && (
+              <Button key="next" plain label="More ›" onPress={() => update($, pageAtom, () => Math.min(pages - 1, at + 1))} />
+            )}
+            {view === 'look' && toLookAt > 0 && (
+              <Button
+                key="fix"
+                label="Fix these…"
+                onPress={async () => {
+                  // Added after anything already typed; nothing is sent.
+                  const text = fixRequest(status!.items, root)
+                  const filled = await $.prompt.fill({ text, mode: 'append' })
+                  if (filled.isFilled) await $.ui.toast('Added to your message box. Read it, then send.')
+                  else {
+                    await $.ui.copy({ text })
+                    await $.ui.toast('The message box could not be filled, so the request was copied instead.')
+                  }
+                }}
+              />
+            )}
+          </Box>
+        )}
+      </Box>
+    )
+  })
+}

@@ -1,0 +1,282 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+import { ZOOM, areasOf, buildGraph, draw, layoutDots, pick, seat, strandsOf } from './graph'
+import { brief, changePages, drawChanges, wrap, drawLook, drawUsed, lookPages, usedPages } from './tables'
+import { addUse, ago, askOf, commitsOf, fixRequest, freshness, searchHits, changedPaths, gitItems, layout, noteOf, notesInCommand, parseLint, rows, unsorted } from './notes'
+
+const LAY = layout('/home/u/lab', 'MYCO_DIR=myco-notes\n# NOTES_DIR=x\nTOOLS_DIR="myco-notes/tools"\n')
+
+test('only notes count as notes', () => {
+  expect(noteOf(LAY, '/home/u/lab/myco-notes/network.md')).toBe('myco-notes/network.md')
+  expect(noteOf(LAY, '/home/u/lab/AGENTS.md')).toBe('AGENTS.md')
+  expect(noteOf(LAY, '/home/u/lab/myco-notes/docs/FORMAT.md')).toBe(undefined)
+  expect(noteOf(LAY, '/home/u/lab/README.md')).toBe(undefined)
+  expect(noteOf(LAY, '/home/u/other/myco-notes/a.md')).toBe(undefined)
+  expect(layout('/r', '').notes).toBe('notes')
+})
+
+test('shell commands name notes only when they point at the repository', () => {
+  const of = (command: string, cwd = '/home/u') => notesInCommand(LAY, command, cwd, '/home/u')
+  expect(of('cat ~/lab/myco-notes/network.md')).toEqual(['myco-notes/network.md'])
+  expect(of('cd /home/u/lab && sed -n 1p myco-notes/pve.md AGENTS.md')).toEqual(['myco-notes/pve.md', 'AGENTS.md'])
+  expect(of('grep x runbook.md', '/home/u/lab/myco-notes')).toEqual(['myco-notes/runbook.md'])
+  expect(of('cat README.md', '/home/u/code')).toEqual([])
+  expect(of('ssh pve cat /home/u/lab/myco-notes/pve.md')).toEqual([])
+})
+
+test('a note keeps the strongest use and moves to the front', () => {
+  let list = addUse([], 'a.md', 'edited')
+  list = addUse(list, 'b.md', 'read')
+  list = addUse(list, 'a.md', 'read')
+  expect(list).toEqual([
+    { path: 'a.md', use: 'edited', count: 2 },
+    { path: 'b.md', use: 'read', count: 1 },
+  ])
+})
+
+test('lint, git and inbox are read', () => {
+  const report = parseLint(
+    LAY,
+    'WARN  myco-notes/a.md:3 follow-up date 2026-12-01 has passed (about); re-check or mark DONE\n' +
+      'ERROR myco-notes/b.md:4 secret-looking string (token; remove it)\n' +
+      'WARN  myco-notes/c.md:1 reference to missing note `d.md`\n' +
+      'INFO  myco-notes/c.md:1 no other note mentions this file by name\n' +
+      'notes-lint: 3 notes, 1 errors, 2 warnings, 1 info\n',
+  )
+  expect(report?.notes).toBe(3)
+  expect(report?.items.map(item => item.group)).toEqual(['followups', 'secrets', 'missing'])
+  expect(report?.items[1]?.text).toBe('b.md:4 secret-looking string')
+  expect(parseLint(LAY, 'Traceback')).toBe(undefined)
+
+  const changed = changedPaths('R  myco-notes/new.md\0myco-notes/old.md\0 M src/x.py\0')
+  expect(changed).toEqual(['myco-notes/new.md', 'src/x.py'])
+  expect(gitItems(LAY, changed).map(item => item.group)).toEqual(['sync', 'uncommitted'])
+  expect(gitItems(LAY, ['myco-notes/a.md', 'myco-notes/sync-tracker.md']).length).toBe(2)
+
+  expect(unsorted('# Inbox\n## one\ntext\n## two\n→ moved to a.md (2026-01-01)\n')).toEqual(['one'])
+})
+
+test('the pane shows used notes and what needs attention', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.env(on, { HOME: '/home/u' })
+  const files: Record<string, string> = {
+    '/home/u/lab/.myco-notes.conf': 'MYCO_DIR=myco-notes\n',
+    '/home/u/lab/myco-notes/network.md': 'x',
+    '/home/u/.claude/plugins/installed_plugins.json': JSON.stringify({
+      plugins: { 'myco-notes@myco-notes': [{ installPath: '/kit' }] },
+    }),
+  }
+  const ran: string[][] = []
+  on('command.register', () => ({ value: { command: 'myco-panel' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.cwd', () => ({ value: '/home/u/lab' }))
+  on('fs.exists', (_, e) => ({ value: e.path in files || e.path.startsWith('/kit/') }))
+  on('fs.read', (_, e) => {
+    const text = files[e.path]
+    if (text === undefined) throw new Error('ENOENT')
+    return { value: text }
+  })
+  const listed: Record<string, { name: string; kind: 'file' | 'dir' }[]> = {
+    '/home/u/lab/myco-notes': [
+      { name: 'network.md', kind: 'file' },
+      { name: 'plans', kind: 'dir' },
+    ],
+    '/home/u/lab/myco-notes/plans': [{ name: 'next.md', kind: 'file' }],
+  }
+  const walked: string[] = []
+  on('fs.list', (_, e) => {
+    walked.push(e.path)
+    return { value: (listed[e.path] ?? []).map(entry => ({ ...entry, size: 1, mtimeMs: 0, isLink: false })) }
+  })
+  on('process.run', (_, e) => {
+    ran.push([...e.argv])
+    const stdout =
+      e.argv[0] === 'git'
+        ? ''
+        : 'WARN  myco-notes/a.md:3 follow-up date 2026-12-01 has passed (about)\nnotes-lint: 7 notes, 0 errors, 1 warnings, 0 info\n'
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('tool.call', () => ({ result: {} }))
+  const filled: string[] = []
+  on('store.get', () => ({ value: 'https://x.lan/notes/index.html' }))
+  on('prompt.fill', (_, e) => {
+    filled.push(e.text)
+    return { isFilled: true }
+  })
+  on('ui.toast', () => ({ value: undefined }))
+
+  await $.session.start({ cwd: '/home/u/lab', surface: 'desktop', isInteractive: true })
+  await clock.advance(1)
+  await $.tool.call({ tool: 'Read', file_path: '/home/u/lab/myco-notes/network.md' })
+
+  expect(walked).toContain('/home/u/lab/myco-notes/plans')
+  expect(ran.find(argv => argv[0] === 'python3')?.[2]).toBe('/kit/skills/myco-notes/tools/notes-lint.py')
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({
+      plugin: 'myco-panel',
+      surface,
+      component: 'Pane',
+      requestId: 'myco-panel',
+      props: {
+        title: 'Notes',
+        isFocused: false,
+        bodyColumns: 50,
+        placement: 'dock',
+        scroll: { offset: 0, bodyRows: 30 },
+        view: {},
+      },
+    })
+    // The desktop draws tables, the terminal writes lines.
+    const shows = (text: RegExp) =>
+      surface === 'desktop' ? ui.find({ type: 'Svg' }) : ui.find({ type: 'Text', text })
+    await ui.press({ key: 'used' })
+    expect(await shows(/network/)).toBeDefined()
+    await ui.press({ key: 'look' })
+    expect(await shows(/due Dec 1/)).toBeDefined()
+    await ui.press({ key: 'fix' })
+    expect(filled.at(-1)).toContain('wait for my yes')
+    await ui.press({ key: 'changes' })
+    await ui.press({ key: 'links' })
+    expect(await ui.find({ type: 'Link' })).toBeDefined()
+    await ui.press({ key: 'map' })
+    await ui.unmount()
+  }
+})
+
+test('the colony reads links and areas, and draws', () => {
+  const graph = buildGraph({
+    'n/a.md': '---\narea: Net\n---\nsee `b.md` and [[c]]',
+    'n/b.md': '---\narea: Net\n---\nback to a.md, missing z.md',
+    'n/c.md': 'no header',
+  })
+  expect(graph.links.length).toBe(2)
+  expect(areasOf(graph).map(area => `${area.name}:${area.count}`)).toEqual(['Net:2', 'other:1'])
+  expect(pick(graph, ['n/c.md'], 2)).toEqual([2, 0])
+
+  const scene = {
+    used: [{ path: 'n/b.md', use: 'edited' as const, count: 1, at: 1000 }],
+    trail: ['n/a.md', 'n/b.md'],
+    isRunning: true,
+    isStill: false,
+    width: 480,
+    height: 700,
+    now: 2000,
+    label: (path: string) => path.slice(2),
+    title: 'lab',
+    notes: 3,
+    checkedAt: '10:00',
+    toLookAt: 2,
+    ask: 'check the network',
+  }
+  expect(draw(graph, scene)).toContain('>Editing · Net')
+  expect(draw(graph, scene)).toContain('note 2 of this turn')
+  expect(draw(graph, { ...scene, isRunning: false })).toContain('Last edited')
+  // Whatever the pane's shape, the drawing is exactly that size and nothing is written below it.
+  for (const [width, height] of [[860, 368], [860, 820], [432, 300], [300, 160]] as const) {
+    const svg = draw(graph, { ...scene, width, height })
+    const tall = Math.round(height / ZOOM)
+    expect(svg).toContain(`viewBox="0 0 ${Math.round(width / ZOOM)} ${tall}"`)
+    expect(svg).toContain('to look at')
+    for (const [, y] of svg.matchAll(/<text x="[^"]+" y="([\d.]+)"/g)) expect(Number(y) <= tall).toBe(true)
+  }
+  expect(draw(graph, { ...scene, isStill: true }).includes('<animate')).toBe(false)
+
+  // A narrow short pane has the counts level with the card, to its right.
+  const level = draw(graph, { ...scene, width: 376, height: 352 })
+  const panels = [...level.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="[\d.]+" height="[\d.]+" rx="10"/g)]
+  expect(panels.length).toBe(2)
+  expect(panels[0]![2]).toBe(panels[1]![2])
+  expect(Number(panels[1]![1]) > Number(panels[0]![1])).toBe(true)
+
+  // Using a note never moves a hub.
+  const before = layoutDots(graph, [])
+  const after = layoutDots(graph, ['n/c.md'])
+  for (const [i, dot] of before) expect(after.get(i)).toEqual(dot)
+
+  // Every note sits on a strand, and a later one moves no earlier one.
+  const strands = strandsOf(graph)
+  const onStrand = (dot: { x: number; y: number }) =>
+    strands.some(({ from, via, to }) =>
+      [0.25, 0.5, 0.75, 1].some(u => {
+        const x = (1 - u) ** 2 * from.x + 2 * (1 - u) * u * via.x + u * u * to.x
+        const y = (1 - u) ** 2 * from.y + 2 * (1 - u) * u * via.y + u * u * to.y
+        return Math.hypot(x - dot.x, y - dot.y) < 1e-9
+      }),
+    )
+  const seated = seat(graph, after)
+  for (const dot of seated.values()) expect(onStrand(dot)).toBe(true)
+  for (const [i, dot] of seat(graph, before)) expect(seated.get(i)).toEqual(dot)
+})
+
+test('warnings are one short row per note', () => {
+  const said = (line: number, date: string) => ({
+    group: 'followups' as const,
+    text: `plans/a.md:${line} follow-up date ${date} has passed (about); re-check or mark DONE`,
+  })
+  expect(rows([said(1, '2026-12-01'), said(2, '2026-12-01')])).toEqual([
+    { kind: 'head', group: 'followups', name: 'Follow-ups passed', detail: '2' },
+    { kind: 'item', group: 'followups', name: 'plans/a', detail: 'due Dec 1 ×2' },
+  ])
+})
+
+test('a use keeps why it happened', () => {
+  expect(askOf('<system-reminder>x\n</system-reminder>\n\n  how are   backups done?\nmore')).toBe('how are backups done?')
+  let list = addUse([], 'a.md', 'shell', 1, { ask: 'one', doing: 'List backups' })
+  list = addUse(list, 'a.md', 'read', 2, { ask: 'one' })
+  expect(list[0]?.why).toEqual({ ask: 'one', doing: 'List backups' })
+  list = addUse(list, 'a.md', 'read', 3, { ask: 'two' })
+  expect(list[0]?.why).toEqual({ ask: 'two' })
+})
+
+test('tables page by height and name a split group again', () => {
+  const items = Array.from({ length: 12 }, (_, i) => ({ group: 'followups' as const, text: `n${i}.md:1 follow-up date 2026-12-01 has passed` }))
+  const pages = lookPages(rows(items), 200)
+  expect(pages.length > 1).toBe(true)
+  expect(pages[1]?.[0]?.kind).toBe('head')
+  expect(pages.flat().filter(row => row.kind === 'item').length).toBe(12)
+  for (const page of pages) expect(drawLook(page, 400).height <= 202).toBe(true)
+
+  const entry = { name: 'plans/<a>', color: '#fff', pill: 'read', isEdited: false, ask: 'why & when', why: '' }
+  expect(usedPages([entry, entry, entry], 105).length).toBe(2)
+  expect(drawUsed([entry, entry], 400).source.split('YOU ASKED').length).toBe(2)
+  expect(brief('→ tools/a.py, → modes/b.md')).toBe('→ a.py +1')
+  expect(drawUsed([entry], 400).source).toContain('why &amp; when')
+  expect(drawUsed([entry], 400).source).toContain('&lt;a&gt;')
+})
+
+test('freshness, searches and the fix request', () => {
+  const commits = commitsOf('100\x1fadd a note\n\nbad line\n')
+  expect(commits).toEqual([{ at: 100_000, subject: 'add a note' }])
+  expect(ago(30_000)).toBe('now')
+  expect(ago(3 * 3_600_000)).toBe('3h')
+  expect(freshness([], commits, 100_000 + 12 * 60_000)).toEqual({ text: 'committed 12m ago', isStale: false })
+  const open = [
+    { group: 'sync' as const, text: 'x' },
+    { group: 'uncommitted' as const, text: 'a.md' },
+  ]
+  expect(freshness(open, commits, 0)).toEqual({ text: '1 not committed · no sync line', isStale: true })
+
+  const out = '# search: x (2 note(s))\n\n- `n/a.md` [9.0]: about\n    3: text\n- `n/b.md` [2.0]: more\n'
+  expect(searchHits('tools/search --limit 5 "backup copy" | head', out)).toEqual({ query: 'backup copy', paths: ['n/a.md', 'n/b.md'] })
+  expect(searchHits('cat n/a.md', out)).toBe(undefined)
+  expect(searchHits('ssh pve tools/search x', out)).toBe(undefined)
+  expect(fixRequest(open, '/r')).toContain('sync log 1, not committed 1')
+
+  const graph = buildGraph({ 'n/a.md': 'x' })
+  const scene = { used: [], trail: [], isRunning: false, isStill: true, width: 432, height: 800, now: 0, label: (p: string) => p, title: 'lab', notes: 1, checkedAt: '10:00', toLookAt: 0, ask: '', fresh: { text: 'committed 3h ago', isStale: false }, changes: [{ subject: 'add <a> note', age: '3h' }] }
+  expect(draw(graph, scene)).toContain('committed 3h ago')
+  expect(draw(graph, scene)).toContain('add &lt;a&gt; note')
+  expect(draw(graph, { ...scene, height: 350 }).includes('LATEST CHANGES')).toBe(false)
+})
+
+test('commits wrap to two lines and page by height', () => {
+  expect(wrap('short', 20)).toEqual(['short'])
+  expect(wrap('alpha beta gamma delta', 12)).toEqual(['alpha beta', 'gamma delta'])
+  const list = Array.from({ length: 20 }, () => ({ subject: 'a <b> change '.repeat(12), age: '3h' }))
+  const pages = changePages(list, 376, 300)
+  expect(pages.flat().length).toBe(20)
+  for (const page of pages) expect(drawChanges(page, 376).height <= 300).toBe(true)
+  expect(drawChanges(pages[0]!, 376).source).toContain('&lt;b&gt;')
+})

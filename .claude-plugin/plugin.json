@@ -1,0 +1,27 @@
+{
+  "name": "myco-panel",
+  "version": "0.1.0",
+  "description": "MyCo-Panel, a pane beside the chat for a Myco Notes repository: the notes this session used and what needs attention. Reads only.",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "notesRoot": {
+      "type": "string",
+      "title": "Notes repository",
+      "default": "",
+      "description": "Folder with .myco-notes.conf, used when the session does not start inside one. Empty: found from the session's folder or the files it touches."
+    },
+    "motion": {
+      "type": "string",
+      "title": "Motion",
+      "options": ["calm", "still"],
+      "default": "calm",
+      "description": "calm: slow spores and a pulse while Claude works. still: nothing moves."
+    },
+    "openAtStart": {
+      "type": "boolean",
+      "title": "Open the pane by itself",
+      "default": true,
+      "description": "Open when a notes repository is found. Off: only /myco-panel opens it."
+    }
+  }
+}

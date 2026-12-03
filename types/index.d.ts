@@ -1,0 +1,27 @@
+export type Use = 'edited' | 'read' | 'searched' | 'shell'
+/** What the person asked, and the step Claude described, when a note was used. */
+export type Why = { ask?: string; doing?: string }
+export type Used = { path: string; use: Use; count: number; at?: number; why?: Why }
+export type GraphNote = { path: string; area: string; degree: number; summary?: string }
+export type Graph = { notes: GraphNote[]; links: [number, number][] }
+export type Group = 'secrets' | 'sync' | 'uncommitted' | 'followups' | 'reviews' | 'missing' | 'inbox' | 'other'
+export type Item = { group: Group; text: string }
+export type Commit = { at: number; subject: string }
+export type Status = { items: Item[]; notes: number; checkedAt: string; problem: string; commits: Commit[] }
+
+declare module 'claude-code' {
+  interface PluginState {
+    'myco-panel': {
+      root: Shaped<string>
+      used: Shaped<Used[]>
+      status: Shaped<Status | null>
+      graph: Shaped<Graph | null>
+      trail: Shaped<string[]>
+      isRunning: Shaped<boolean>
+      view: Shaped<'map' | 'used' | 'look' | 'changes' | 'links'>
+      page: Shaped<number>
+      ask: Shaped<string>
+      mapUrl: Shaped<string>
+    }
+  }
+}
