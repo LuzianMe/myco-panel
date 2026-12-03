@@ -1,6 +1,8 @@
 {
   "name": "myco-panel",
   "version": "0.1.0",
+  "license": "Apache-2.0",
+  "author": { "name": "Luzian" },
   "description": "MyCo-Panel, a pane beside the chat for a Myco Notes repository: the notes this session used and what needs attention. Reads only.",
   "types": "./types/index.d.ts",
   "userConfig": {

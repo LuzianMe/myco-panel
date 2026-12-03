@@ -37,3 +37,10 @@ No network.
 
 ## Develop
 `claude plugin validate .` and `claude plugin test .`
+
+## Install
+From a copy of this repository: `claude plugin marketplace add /path/to/myco-panel`, then
+`claude plugin install myco-panel@myco-panel --config notesRoot=/path/to/your/notes`.
+
+## License
+Apache 2.0, see `LICENSE`.
