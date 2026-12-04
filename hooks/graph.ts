@@ -319,10 +319,10 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
   const box = { x: area.x + rim, y: area.y + rim, w: area.w - 2 * rim, h: area.h - 2 * rim }
   const cx = box.x + box.w / 2
   const cy = box.y + box.h / 2
-  // Area names need room around the colony.
+  // A small pane leaves out the note names. Areas are never named: their colors tell them apart.
   const named = box.w >= 320 && box.h >= 210
-  const maxX = (box.w / 2 - (named ? 76 : 8)) / 1.1
-  const maxY = (box.h / 2 - (named ? 22 : 6)) / 1.1
+  const maxX = (box.w / 2 - 8) / 1.1
+  const maxY = (box.h / 2 - 8) / 1.1
   // Neither way much longer than the other, however the pane is shaped.
   const rx = Math.max(30, Math.min(maxX, maxY * 1.35))
   const ry = Math.max(30, Math.min(maxY, maxX * 1.3))
@@ -380,19 +380,6 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
     out += paint(bits, [color!], 0, 0, PX, [Number(opacity)])
   }
   out += cluster(cx, cy, 4, THREAD)
-
-  if (named) {
-    for (const arc of arcs.values()) {
-      const bright = arc === lit
-      if (!bright && arc.to - arc.from <= 0.45) continue
-      const middle = (arc.from + arc.to) / 2
-      const side = Math.sin(middle)
-      const p = { x: cx + (rx * 1.08 + 10) * side, y: cy - (ry * 1.08 + 10) * Math.cos(middle) }
-      const anchor = side > 0.35 ? 'start' : side < -0.35 ? 'end' : 'middle'
-      const room = anchor === 'start' ? box.x + box.w - p.x : anchor === 'end' ? p.x - box.x : 120
-      out += words(p.x, p.y + 3, cut(arc.name, Math.max(6, Math.floor(room / 6.4))), 11, bright ? arc.color : SOFT, `text-anchor="${anchor}"${bright ? ' font-weight="600"' : ''}`)
-    }
-  }
 
   const drawn = graph.links.filter(([a, b]) => places.has(a) && places.has(b))
   const weight = (i: number) => graph.notes[i]!.degree
