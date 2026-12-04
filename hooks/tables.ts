@@ -1,7 +1,7 @@
 // Pure: the "Used" and "To look at" pages as drawn tables. One SVG unit is one pane pixel.
 import { INK, LIMIT, SOFT, cut, esc, heading, n, words } from './graph'
 import { COLORS, type Row } from './notes'
-import { LIGHT, card, cluster, idle, mushroom, sponge, spellWidth, steps } from './pixel'
+import { LIGHT, card, cluster, idle, rooted, sponge, spellWidth, steps } from './pixel'
 
 export type Entry = { name: string; color: string; pill: string; isEdited: boolean; ask: string; why: string }
 export type Sheet = { source: string; height: number }
@@ -32,7 +32,7 @@ const sheet = (width: number, height: number, body: string, isStill: boolean): S
     // One slow spore and a glint or two: a list is for reading.
     const loop = (seconds: number, offset = 0) => `begin="-${n(offset % seconds)}s" dur="${seconds}s" repeatCount="indefinite"`
     const moving = isStill ? '' : idle(frame, [{ x: width - 30, y: foot - 20 }], loop)
-    source = svg(width, total, `${frame.body}<g transform="translate(${PAD} ${PAD})">${body}</g>${mushroom(width - 30, foot, 2.4, 'small')}${mushroom(width - 48, foot + 1, 1.8, 'tiny', LIGHT)}${moving}`)
+    source = svg(width, total, `${frame.body}<g transform="translate(${PAD} ${PAD})">${body}</g>${rooted(width - 30, total - 12, 2.4, 'small')}${rooted(width - 50, total - 10, 1.8, 'tiny', LIGHT)}${moving}`)
     if (source.length <= LIMIT) break
   }
   return { height: total, source }
@@ -45,7 +45,7 @@ export const drawHeading = (text: string, width: number): Sheet => ({ height: 14
 export function drawStrip(width: number): Sheet {
   const height = 30
   const band = sponge(width, 14, true).body
-  return { height, source: svg(width, height, `<g transform="translate(0 ${height - 14})">${band}</g>${mushroom(width - 30, height - 6, 2.2, 'small')}`) }
+  return { height, source: svg(width, height, `<g transform="translate(0 ${height - 14})">${band}</g>${rooted(width - 30, height - 10, 2.2, 'small')}`) }
 }
 
 const box = (x: number, y: number, w: number, h: number, fill: string, opacity: number, k = 2): string =>

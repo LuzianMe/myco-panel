@@ -199,6 +199,58 @@ export function mushroom(x: number, y: number, u: number, kind: Shroom, cap: str
   return `<g transform="translate(${r1(x)} ${r1(y)}) rotate(${turn})">${paint(all, colors, -(half + 1) * u, -(art.length + 1) * u, u)}</g>`
 }
 
+/**
+ * A mushroom grown out of the sponge: no outline, the stem running into a mound
+ * with the sponge's own pores. `x, y` is the middle of its foot; the mound
+ * reaches a little below it, into the sponge.
+ */
+export function rooted(x: number, y: number, u: number, kind: Shroom, cap: string = CORAL, turn = 0): string {
+  const art = SHROOMS[kind]
+  // Two mound pixels to one mushroom pixel.
+  const fine = u / 2
+  const wide = art[0]!.length * 2
+  const tall = art.length * 2
+  const span = Math.floor(wide * 0.62)
+  const left = span - Math.floor(wide / 2)
+  const stemTop = art.findIndex(row => row.includes('s'))
+  const filled = (i: number, j: number) => (art[j]?.[i] ?? '.') !== '.'
+  const colors = [cap, CREAM, shade(cap, -0.22), shade(cap, 0.35), CORAL, LIGHT, DEEP, PORE, LIP]
+  const bits: Bits = new Map()
+  art.forEach((row, j) =>
+    [...row].forEach((ch, i) => {
+      if (ch === '.') return
+      for (let dy = 0; dy < 2; dy++) {
+        for (let dx = 0; dx < 2; dx++) {
+          let code = ch === 'c' ? 0 : ch === 'd' ? 2 : 1
+          if (ch === 'c' && dy === 0 && !filled(i, j - 1)) code = 3
+          // The foot of the stem takes on the sponge.
+          const low = (j - stemTop + dy / 2) / (art.length - stemTop)
+          if (ch === 's' && low > 0.6 && noise((i * 2 + dx) * 31 + j * 2 + dy) > 0.5) code = 5
+          set(bits, left + i * 2 + dx, j * 2 + dy, code)
+        }
+      }
+    }),
+  )
+  const seed = Math.round(x + y)
+  for (let at = -span; at <= span; at++) {
+    const top = Math.round(3 * (1 - (at / span) ** 2) + noise(seed + at) * 1.6)
+    const col = seed + at
+    const hx = ((col % 6) + 6) % 6
+    for (let up = -5; up < top; up++) {
+      // The middle of the stem stays in view.
+      if (Math.abs(at) < 3 && up > 1) continue
+      const n = noise(col * 13 + up * 7)
+      const hy = (((up + Math.floor(col / 6) * 2) % 5) + 5) % 5
+      const isHole = up < top - 2 && hx < 3 && noise(Math.floor(col / 6) * 7 + Math.floor(up / 5)) > 0.35
+      let code = up === top - 1 ? 5 : n > 0.95 ? 7 : n > 0.88 ? 6 : 4
+      if (isHole && hy < 2) code = 7
+      else if (up < top - 2 && hx < 3 && hy === 2) code = 8
+      set(bits, span + at, tall - 1 - up, code)
+    }
+  }
+  return `<g transform="translate(${r1(x)} ${r1(y)}) rotate(${turn})">${paint(bits, colors, -span * fine, -tall * fine, fine)}</g>`
+}
+
 // 5 by 7 letters, one number per row, the left pixel the highest of five bits.
 const FONT: Record<string, number[]> = {
   A: [14, 17, 17, 31, 17, 17, 17],
@@ -387,7 +439,7 @@ function sites(frame: Frame, w: number, h: number): Growth[] {
 
 const stageOf = (site: Growth, stage: number): string =>
   site.isShroom
-    ? mushroom(site.x, site.y, 1.6 + stage * 0.75, stage === 0 ? 'tiny' : 'small', stage === 2 ? CORAL : LIGHT, site.turn)
+    ? rooted(site.x, site.y, 1.6 + stage * 0.75, stage === 0 ? 'tiny' : 'small', stage === 2 ? CORAL : LIGHT, site.turn)
     : bud(site.x, site.y, 3.6 + stage * 3)
 
 /** While Claude works: buds swell and small mushrooms come up, then draw back, one after another. */

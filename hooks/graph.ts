@@ -1,7 +1,7 @@
 // Pure: reads links and areas out of note texts, picks what to draw, draws the SVG.
 import type { Graph, GraphNote, Used } from '../types'
 import {
-  CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, mushroom, paint, settling, shade, spell,
+  CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, mushroom, paint, rooted, settling, shade, spell,
   spellWidth, sponge, trace, type Bits,
 } from './pixel'
 
@@ -288,12 +288,12 @@ function framed(scene: Scene, area: Box, active: Dot | undefined, loop: (seconds
   const frame = sponge(w, h, false, coarse)
   const small = Math.min(1, Math.max(0.55, Math.min(w, h) / 380))
   const u = (size: number) => size * small
-  const foot = h - frame.line - 3
+  const foot = h - frame.line - 8
   const mushrooms =
-    mushroom(30 * small + 8, foot, u(3.9), 'big') +
-    mushroom(72 * small + 8, foot + 1, u(3.1), 'small', LIGHT) +
-    mushroom(w - 22 * small - 10, foot, u(3.8), 'small') +
-    mushroom(w - frame.line - 2, 40 * small + 12, u(3.1), 'small', LIGHT, -90)
+    rooted(30 * small + 8, foot, u(3.9), 'big') +
+    rooted(72 * small + 8, foot + 1, u(3.1), 'small', LIGHT) +
+    rooted(w - 22 * small - 10, foot, u(3.8), 'small') +
+    rooted(w - frame.line - 8, 40 * small + 12, u(3.1), 'small', LIGHT, -90)
   const caps = [
     { x: 30 * small + 8, y: foot - u(36) },
     { x: w - 22 * small - 10, y: foot - u(24) },
