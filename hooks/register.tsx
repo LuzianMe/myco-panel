@@ -3,6 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Graph, Item, Status, Use, Used } from '../types'
 import {
+  CHORES,
   COLORS,
   absolute,
   addUse,
@@ -24,7 +25,7 @@ import {
   type Layout,
 } from './notes'
 import { areasOf, buildGraph, draw, PALETTE } from './graph'
-import { changePages, drawChanges, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
+import { changePages, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
 const PANE = 'myco-panel'
 const CONF = '.myco-notes.conf'
@@ -424,13 +425,13 @@ export const register: Register = (on, options) => {
       )
     }
 
-    // Asked once per repository; the Links tab can change it later.
+    // Asked once per repository; the Tools tab can change it later.
     if (!isAsked || isEditing) {
       const current = await read($, mapAtom)
       return (
         <Box flexDirection="column" gap={1}>
           <Text bold>{isEditing ? 'Notes map address' : 'One more thing (optional)'}</Text>
-          <Text>If your notes map is served somewhere, paste its address for the Links tab.</Text>
+          <Text>If your notes map is served somewhere, paste its address for the Tools tab.</Text>
           <Input
             key="map"
             label="Map address"
@@ -579,7 +580,24 @@ export const register: Register = (on, options) => {
         />
       )
     }
-    // The Links tab is the app's own controls: a strip of sponge above and below them.
+    // Added after anything already typed; nothing is sent.
+    const offer = async (text: string) => {
+      const filled = await $.prompt.fill({ text, mode: 'append' })
+      if (filled.isFilled) await $.ui.toast('Added to your message box. Read it, then send.')
+      else {
+        await $.ui.copy({ text })
+        await $.ui.toast('The message box could not be filled, so the request was copied instead.')
+      }
+    }
+    let upkeep = null
+    let linked = null
+    if (view === 'links' && e.surface !== 'terminal') {
+      const { Svg } = $.ui.resolve(e)
+      const headed = (text: string) => <Svg width={200} height={14} source={drawHeading(text, 200).source} alt={text} />
+      upkeep = headed('MAINTENANCE')
+      linked = headed('NOTES MAP')
+    }
+    // The Tools tab is the app's own controls: a strip of sponge above and below them.
     let strip = null
     if (view === 'links' && e.surface !== 'terminal') {
       const { Svg } = $.ui.resolve(e)
@@ -602,7 +620,7 @@ export const register: Register = (on, options) => {
           {tab('used', `Used ${used.length}`)}
           {tab('look', `${isNarrow ? 'Look' : 'To look at'} ${toLookAt}`)}
           {tab('changes', isNarrow ? 'Log' : 'Changes')}
-          {tab('links', 'Links')}
+          {tab('links', 'Tools')}
           <Button key="refresh" plain dimColor label="↻" onPress={() => refresh($)} />
         </Box>
         {status?.problem ? <Text color="warning">{status.problem}</Text> : null}
@@ -662,13 +680,28 @@ export const register: Register = (on, options) => {
           ))}
 
         {strip}
+        {view === 'links' && (
+          <Box flexDirection="column" marginY={1}>
+            {upkeep ?? <Text bold>Maintenance</Text>}
+            {CHORES.map(chore => (
+              <Box gap={1}>
+                <Button key={chore.key} label={chore.label} onPress={() => offer(chore.request(root))} />
+                <Text dimColor wrap="truncate-end">
+                  {chore.about}
+                </Text>
+              </Box>
+            ))}
+          </Box>
+        )}
+        {view === 'links' && (linked ?? <Text bold>Notes map</Text>)}
         {view === 'links' && mapUrl !== '' && (
-          <Box flexDirection="column" gap={1}>
-            <Text bold>Notes map</Text>
-            <Link href={mapUrl} label="Open the map" />
-            {mapUrl.endsWith('index.html') && (
-              <Link href={mapUrl.replace(/index\.html$/, 'graph.html')} label="Open the mycelium view" />
-            )}
+          <Box flexDirection="column">
+            <Box gap={2}>
+              <Link href={mapUrl} label="Open the map" />
+              {mapUrl.endsWith('index.html') && (
+                <Link href={mapUrl.replace(/index\.html$/, 'graph.html')} label="Open the mycelium view" />
+              )}
+            </Box>
             <Text dimColor wrap="truncate-middle">
               {mapUrl}
             </Text>
@@ -687,7 +720,6 @@ export const register: Register = (on, options) => {
             <Button key="change" label="Add one" onPress={() => update($, editingAtom, () => true)} />
           </Box>
         )}
-
         {strip}
 
         {(view === 'used' || view === 'look' || view === 'changes') && (pages > 1 || (view === 'look' && toLookAt > 0)) && (
@@ -708,14 +740,7 @@ export const register: Register = (on, options) => {
                 key="fix"
                 label="Fix these…"
                 onPress={async () => {
-                  // Added after anything already typed; nothing is sent.
-                  const text = fixRequest(status!.items, root)
-                  const filled = await $.prompt.fill({ text, mode: 'append' })
-                  if (filled.isFilled) await $.ui.toast('Added to your message box. Read it, then send.')
-                  else {
-                    await $.ui.copy({ text })
-                    await $.ui.toast('The message box could not be filled, so the request was copied instead.')
-                  }
+                  await offer(fixRequest(status!.items, root))
                 }}
               />
             )}

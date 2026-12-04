@@ -210,6 +210,48 @@ export function fixRequest(items: Item[], root: string): string {
   return `Go through what needs attention in my notes at ${root} (${counts.join(', ')}). Run notes-lint and git status, check each item, propose the changes as a numbered list, and wait for my yes before editing anything.`
 }
 
+export type Chore = { key: string; label: string; about: string; request: (root: string) => string }
+
+/** The upkeep of any Myco Notes repository: each is a request for the person to read and send. */
+export const CHORES: Chore[] = [
+  {
+    key: 'update',
+    label: 'Update notes',
+    about: 'record this session and commit',
+    request: root => `Update my notes at ${root} with what changed this session: check the live state, update the notes concerned, add the sync-log line and commit.`,
+  },
+  {
+    key: 'review',
+    label: 'Review',
+    about: 'recent changes, fixes by number',
+    request: root => `Review the notes at ${root}: those changed since the last review and the notes linked to them. List the fixes by number and wait for my yes before changing any note.`,
+  },
+  {
+    key: 'audit',
+    label: 'Audit',
+    about: 'everything, against the live systems',
+    request: root => `Audit my notes at ${root}: read them thoroughly and check them against the live systems. Propose the changes as a numbered list and wait for my yes before editing anything.`,
+  },
+  {
+    key: 'inbox',
+    label: 'Sort inbox',
+    about: 'file the quick notes',
+    request: root => `Sort the inbox of my notes at ${root}: for each quick note, propose where it belongs, and wait for my yes before moving anything.`,
+  },
+  {
+    key: 'health',
+    label: 'Health check',
+    about: 'the notes repository itself',
+    request: root => `Run a health check of the notes repository at ${root} (doctor, notes-lint, git status) and report what you find. Change nothing without my yes.`,
+  },
+  {
+    key: 'wrap',
+    label: 'Wrap up',
+    about: 'save, note what is pending, commit',
+    request: root => `Wrap up this session for my notes at ${root}: save anything not yet recorded, write what is not done under pending, add the sync-log line and commit.`,
+  },
+]
+
 export function gitItems(lay: Layout, changed: string[]): Item[] {
   const notes = changed.filter(path => noteOf(lay, `${lay.root}/${path}`) !== undefined)
   const items: Item[] = notes.map(path => ({ group: 'uncommitted', text: shortName(lay, path) }))

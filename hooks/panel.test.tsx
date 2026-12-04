@@ -140,6 +140,10 @@ test('the pane shows used notes and what needs attention', async ($, on) => {
     await ui.press({ key: 'changes' })
     await ui.press({ key: 'links' })
     expect(await ui.find({ type: 'Link' })).toBeDefined()
+    for (const key of ['update', 'review', 'audit', 'inbox', 'health', 'wrap']) {
+      await ui.press({ key })
+      expect(filled.at(-1)).toContain('/home/u/lab')
+    }
     await ui.press({ key: 'map' })
     await ui.unmount()
   }

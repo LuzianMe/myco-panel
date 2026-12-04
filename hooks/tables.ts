@@ -38,6 +38,9 @@ const sheet = (width: number, height: number, body: string, isStill: boolean): S
   return { height: total, source }
 }
 
+/** A heading in pixel letters over a group of the app's own controls. */
+export const drawHeading = (text: string, width: number): Sheet => ({ height: 14, source: svg(width, 14, heading(1, 11, text, 1.3, LIGHT)) })
+
 /** A short run of sponge with a mushroom on it, to go above and below the app's own controls. */
 export function drawStrip(width: number): Sheet {
   const height = 30

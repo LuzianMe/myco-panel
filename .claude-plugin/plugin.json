@@ -1,6 +1,6 @@
 {
   "name": "myco-panel",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "license": "Apache-2.0",
   "author": { "name": "Luzian" },
   "homepage": "https://github.com/LuzianMe/myco-panel",
@@ -20,7 +20,7 @@
       "type": "string",
       "title": "Notes map address (optional)",
       "default": "",
-      "description": "Where your notes map is served, for the Links tab. Empty: the panel asks once, and you can skip it."
+      "description": "Where your notes map is served, for the Tools tab. Empty: the panel asks once, and you can skip it."
     },
     "motion": {
       "type": "string",

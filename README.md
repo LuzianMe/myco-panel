@@ -17,7 +17,7 @@ repositories. It is a separate add-on: Myco Notes stays agent-neutral and does n
 | **Used** | The notes this session read, edited or searched, grouped under the request they served. |
 | **To look at** | Uncommitted notes, a missing sync-log line, passed follow-up and review dates, missing references, other lint warnings, unsorted inbox entries. **Fix these…** puts a request in your message box. Nothing is sent until you send it. |
 | **Changes** | The last 40 commits with their age. |
-| **Links** | Links to your served notes map, if you give its address. |
+| **Tools** | Buttons for the upkeep of the notes (update, review, audit, sort inbox, health check, wrap up), each putting a request in your message box for you to send; links to your served notes map, if you give its address. |
 
 The layout follows the pane: tall, short, narrow or wide. A narrow pane shortens two tab names to **Look** and **Log**.
 
@@ -40,7 +40,7 @@ Then start a new session. The panel opens by itself.
 The panel asks only for what it is missing:
 1. **Your notes folder**, if the session does not start inside one. It is checked and remembered for later sessions.
    **Not now** closes the card and stops it opening by itself outside a notes repository.
-2. **Your notes map address**, once per repository and optional: **Skip** and it does not ask again. The Links tab can
+2. **Your notes map address**, once per repository and optional: **Skip** and it does not ask again. The Tools tab can
    add or change it later.
 
 If the myco-notes plugin is missing, the first card says so and how to install it. Installing may also offer the same
