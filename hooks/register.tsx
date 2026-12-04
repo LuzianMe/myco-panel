@@ -24,7 +24,7 @@ import {
   type Layout,
 } from './notes'
 import { areasOf, buildGraph, draw, PALETTE } from './graph'
-import { changePages, drawChanges, drawLook, drawUsed, lookPages, usedPages, type Entry } from './tables'
+import { changePages, drawChanges, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
 const PANE = 'myco-panel'
 const CONF = '.myco-notes.conf'
@@ -45,6 +45,7 @@ const askedAtom = atom({ plugin: 'myco-panel', key: 'mapAsked' } as const, false
 const editingAtom = atom({ plugin: 'myco-panel', key: 'isEditingMap' } as const, false, { shape: 'editing-1' })
 const errorAtom = atom({ plugin: 'myco-panel', key: 'setupError' } as const, '', { shape: 'error-1' })
 const runningAtom = atom({ plugin: 'myco-panel', key: 'isRunning' } as const, false, { shape: 'running-1' })
+const endedAtom = atom({ plugin: 'myco-panel', key: 'endedAt' } as const, 0, { shape: 'ended-1' })
 const viewAtom = atom({ plugin: 'myco-panel', key: 'view' } as const, 'map' as 'map' | 'used' | 'look' | 'changes' | 'links', {
   shape: 'view-3',
 })
@@ -349,7 +350,12 @@ export const register: Register = (on, options) => {
 
   on('turn.complete', async ($, e, next) => {
     // A subagent's turn ends inside the main one.
-    if (!('agentId' in e && e.agentId)) await update($, runningAtom, () => false)
+    if (!('agentId' in e && e.agentId)) {
+      // Set first: the redraw that follows draws back what grew.
+      const at = await $.clock.now()
+      await update($, endedAtom, () => at)
+      await update($, runningAtom, () => false)
+    }
     $.clock.after(0, () => void refresh($))
     return next(e)
   })
@@ -455,6 +461,7 @@ export const register: Register = (on, options) => {
     const trail = await read($, trailAtom)
     const isRunning = await read($, runningAtom)
     const view = await read($, viewAtom)
+    const endedAt = await read($, endedAtom)
     const ask = await read($, askAtom)
     const mapUrl = await read($, mapAtom)
     const page = await read($, pageAtom)
@@ -482,6 +489,7 @@ export const register: Register = (on, options) => {
             trail,
             isRunning,
             isStill,
+            endedAt: endedAt || undefined,
             width,
             height,
             fresh: status ? freshness(status.items, status.commits, now) : undefined,
@@ -542,7 +550,7 @@ export const register: Register = (on, options) => {
     let history = null
     if (view === 'changes' && e.surface !== 'terminal' && shownChanges.length > 0) {
       const { Svg } = $.ui.resolve(e)
-      const sheet = drawChanges(shownChanges, changeWidth)
+      const sheet = drawChanges(shownChanges, changeWidth, isStill)
       history = (
         <Svg
           width={changeWidth}
@@ -557,7 +565,7 @@ export const register: Register = (on, options) => {
       const { Svg } = $.ui.resolve(e)
       // A table much wider than this puts its two columns too far apart.
       const tableWidth = Math.min(width, 720)
-      const sheet = view === 'used' ? drawUsed(shownUsed, tableWidth) : drawLook(shownLook, tableWidth)
+      const sheet = view === 'used' ? drawUsed(shownUsed, tableWidth, isStill) : drawLook(shownLook, tableWidth, isStill)
       table = (
         <Svg
           width={tableWidth}
@@ -570,6 +578,14 @@ export const register: Register = (on, options) => {
           }
         />
       )
+    }
+    // The Links tab is the app's own controls: a strip of sponge above and below them.
+    let strip = null
+    if (view === 'links' && e.surface !== 'terminal') {
+      const { Svg } = $.ui.resolve(e)
+      const stripWidth = Math.min(width, 720)
+      const sheet = drawStrip(stripWidth)
+      strip = <Svg width={stripWidth} height={sheet.height} source={sheet.source} alt="" />
     }
     const show = (next: 'map' | 'used' | 'look' | 'changes' | 'links') => async () => {
       await update($, pageAtom, () => 0)
@@ -645,6 +661,7 @@ export const register: Register = (on, options) => {
             </Text>
           ))}
 
+        {strip}
         {view === 'links' && mapUrl !== '' && (
           <Box flexDirection="column" gap={1}>
             <Text bold>Notes map</Text>
@@ -670,6 +687,8 @@ export const register: Register = (on, options) => {
             <Button key="change" label="Add one" onPress={() => update($, editingAtom, () => true)} />
           </Box>
         )}
+
+        {strip}
 
         {(view === 'used' || view === 'look' || view === 'changes') && (pages > 1 || (view === 'look' && toLookAt > 0)) && (
           <Box gap={1} marginTop={1}>

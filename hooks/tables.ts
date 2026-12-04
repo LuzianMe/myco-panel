@@ -1,6 +1,7 @@
 // Pure: the "Used" and "To look at" pages as drawn tables. One SVG unit is one pane pixel.
-import { INK, SOFT, cut, esc, n, words } from './graph'
+import { INK, LIMIT, SOFT, cut, esc, heading, n, words } from './graph'
 import { COLORS, type Row } from './notes'
+import { LIGHT, card, cluster, idle, mushroom, sponge, spellWidth, steps } from './pixel'
 
 export type Entry = { name: string; color: string; pill: string; isEdited: boolean; ask: string; why: string }
 export type Sheet = { source: string; height: number }
@@ -12,14 +13,40 @@ const ASK = 30
 
 const fit = (px: number, size: number): number => Math.max(4, Math.floor(px / (size * 0.56)))
 
-const sheet = (width: number, height: number, body: string): Sheet => ({
-  height,
-  // Wider markup than the pane, so the surface scales it down rather than up.
-  source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width * 3}" height="${height * 3}" viewBox="0 0 ${width} ${height}" font-family="ui-sans-serif, system-ui, sans-serif">${body}</svg>`,
-})
+/** Room the sponge takes on every side of a list. */
+export const PAD = 17
+const FOOT = 12
 
-const box = (x: number, y: number, w: number, h: number, fill: string, opacity: number, rx = 6): string =>
-  `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${rx}" fill="${fill}" opacity="${opacity}"/>`
+const svg = (width: number, height: number, body: string): string =>
+  // Wider markup than the pane, so the surface scales it down rather than up.
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width * 3}" height="${height * 3}" viewBox="0 0 ${width} ${height}" font-family="ui-sans-serif, system-ui, sans-serif">${body}</svg>`
+
+/** A list inside a thin sponge. `width` is the whole drawing; `body` is `width - 2 * PAD` wide. */
+const sheet = (width: number, height: number, body: string, isStill: boolean): Sheet => {
+  const total = Math.ceil(height + 2 * PAD + FOOT)
+  let source = ''
+  // A long page gets bigger pixels, so the drawing still fits.
+  for (const coarse of [1, 1.5, 2.2, 3.2]) {
+    const frame = sponge(width, total, true, coarse)
+    const foot = total - frame.line
+    // One slow spore and a glint or two: a list is for reading.
+    const loop = (seconds: number, offset = 0) => `begin="-${n(offset % seconds)}s" dur="${seconds}s" repeatCount="indefinite"`
+    const moving = isStill ? '' : idle(frame, [{ x: width - 30, y: foot - 20 }], loop)
+    source = svg(width, total, `${frame.body}<g transform="translate(${PAD} ${PAD})">${body}</g>${mushroom(width - 30, foot, 2.4, 'small')}${mushroom(width - 48, foot + 1, 1.8, 'tiny', LIGHT)}${moving}`)
+    if (source.length <= LIMIT) break
+  }
+  return { height: total, source }
+}
+
+/** A short run of sponge with a mushroom on it, to go above and below the app's own controls. */
+export function drawStrip(width: number): Sheet {
+  const height = 30
+  const band = sponge(width, 14, true).body
+  return { height, source: svg(width, height, `<g transform="translate(0 ${height - 14})">${band}</g>${mushroom(width - 30, height - 6, 2.2, 'small')}`) }
+}
+
+const box = (x: number, y: number, w: number, h: number, fill: string, opacity: number, k = 2): string =>
+  `<path d="${steps(x, y, w, h, Math.min(k, w / 4, h / 4))}" fill="${fill}" opacity="${opacity}"/>`
 
 /** "plans/some-plan" with the folder faint and the note's own name bold. */
 function title(x: number, y: number, path: string, px: number, size: number): string {
@@ -38,7 +65,7 @@ function title(x: number, y: number, path: string, px: number, size: number): st
 function pill(right: number, y: number, text: string, color: string): { out: string; w: number } {
   const w = Math.round(text.length * 6.8 + 16)
   return {
-    out: box(right - w, y, w, 18, color, 0.18, 9) + words(right - w / 2, y + 12.5, text, 10.5, color, 'text-anchor="middle" font-weight="700"'),
+    out: box(right - w, y, w, 18, color, 0.2) + words(right - w / 2, y + 12.5, text, 10.5, color, 'text-anchor="middle" font-weight="700"'),
     w,
   }
 }
@@ -46,9 +73,10 @@ function pill(right: number, y: number, text: string, color: string): { out: str
 const heightOf = (row: Row): number => (row.kind === 'head' ? GROUP : ROW)
 
 /** Rows in pages of at most `room` pixels; a group split over pages is named again. */
-export function lookPages(rows: Row[], room: number): Row[][] {
+export function lookPages(rows: Row[], all: number): Row[][] {
   const pages: Row[][] = []
   let page: Row[] = []
+  const room = all - 2 * PAD - FOOT
   let used = HEAD
   let head: Row | undefined
   rows.forEach(row => {
@@ -77,9 +105,10 @@ export function brief(detail: string): string {
   return detail.replace(/^summary too long \((.*)\)$/, 'summary $1')
 }
 
-export function drawLook(rows: Row[], width: number): Sheet {
-  let out = words(14, 11, 'NOTE', 9, SOFT, 'font-weight="700" letter-spacing="1"')
-  out += words(width - 10, 11, 'WHAT', 9, SOFT, 'text-anchor="end" font-weight="700" letter-spacing="1"')
+export function drawLook(rows: Row[], whole: number, isStill = false): Sheet {
+  const width = whole - 2 * PAD
+  let out = heading(14, 11, 'NOTE', 1.1, SOFT)
+  out += heading(width - 10 - spellWidth('WHAT', 1.1), 11, 'WHAT', 1.1, SOFT)
   let y = HEAD
   let stripe = false
   for (const row of rows) {
@@ -87,7 +116,7 @@ export function drawLook(rows: Row[], width: number): Sheet {
     if (row.kind === 'head') {
       out += box(0, y + 3, width, 24, color, 0.2)
       out += box(0, y + 3, 4, 24, color, 1, 2)
-      out += words(14, y + 19.5, row.name.toUpperCase(), 11.5, color, 'font-weight="800" letter-spacing="0.6"')
+      out += heading(14, y + 19.5, cut(row.name.toUpperCase(), Math.floor((width - 60) / 8)), 1.25, color)
       out += words(width - 10, y + 20, row.detail, 13, color, 'text-anchor="end" font-weight="800"')
       stripe = false
       y += GROUP
@@ -106,13 +135,14 @@ export function drawLook(rows: Row[], width: number): Sheet {
     out += title(14, y + 18, row.name, width - taken - 28, 12.5)
     y += ROW
   }
-  return sheet(width, y + 2, out)
+  return sheet(whole, y + 2, out, isStill)
 }
 
 const cardHeight = (entry: Entry): number => (entry.why ? 45 : 30)
 
 /** Pages of at most `room` pixels, each counting the request headings it needs. */
-export function usedPages(entries: Entry[], room: number): Entry[][] {
+export function usedPages(entries: Entry[], all: number): Entry[][] {
+  const room = all - 2 * PAD - FOOT
   const pages: Entry[][] = []
   let page: Entry[] = []
   let used = 0
@@ -132,26 +162,27 @@ export function usedPages(entries: Entry[], room: number): Entry[][] {
 }
 
 /** The notes under the request they served, each with why it was opened. */
-export function drawUsed(entries: Entry[], width: number): Sheet {
+export function drawUsed(entries: Entry[], whole: number, isStill = false): Sheet {
+  const width = whole - 2 * PAD
   let out = ''
   let y = 0
   entries.forEach((entry, i) => {
     // One heading for a run of notes, so the question is not repeated on every card.
     if (i === 0 || entries[i - 1]!.ask !== entry.ask) {
-      out += words(2, y + 10, 'YOU ASKED', 9, '#e8df7a', 'font-weight="800" letter-spacing="1"')
+      out += heading(2, y + 10, 'YOU ASKED', 1.2, '#e8df7a')
       out += words(2, y + 24, entry.ask ? `“${cut(entry.ask, fit(width - 16, 11.5))}”` : 'not recorded', 11.5, entry.ask ? INK : SOFT)
       y += ASK
     }
     const h = cardHeight(entry)
-    out += box(10, y, width - 10, h, SOFT, 0.09, 8)
-    out += box(10, y + 6, 4, h - 12, entry.color, 1, 2)
+    out += card(10, y, width - 10, h)
+    out += cluster(17, y + h / 2, 4.5, entry.color)
     const mark = pill(width - 7, y + 6, entry.pill, entry.isEdited ? '#ffb454' : entry.color)
     out += mark.out
     out += title(23, y + 20, entry.name, width - mark.w - 38, 13)
     if (entry.why) out += words(23, y + 36, cut(entry.why, fit(width - 32, 11)), 11, SOFT)
     y += h + 5
   })
-  return sheet(width, Math.max(1, y), out)
+  return sheet(whole, Math.max(1, y), out, isStill)
 }
 
 export type Change = { subject: string; age: string }
@@ -164,10 +195,11 @@ export function wrap(text: string, most: number): string[] {
   return [text.slice(0, at), cut(text.slice(at).trim(), most)]
 }
 
-const subjectRoom = (width: number): number => fit(width - 66, 12)
+const subjectRoom = (width: number): number => fit(width - 2 * PAD - 66, 12)
 const changeHeight = (change: Change, width: number): number => (wrap(change.subject, subjectRoom(width)).length > 1 ? 42 : 27)
 
-export function changePages(changes: Change[], width: number, room: number): Change[][] {
+export function changePages(changes: Change[], width: number, all: number): Change[][] {
+  const room = all - 2 * PAD - FOOT
   const pages: Change[][] = []
   let page: Change[] = []
   let used = 0
@@ -186,18 +218,19 @@ export function changePages(changes: Change[], width: number, room: number): Cha
 }
 
 /** The commits, newest first: how long ago, then what changed. */
-export function drawChanges(changes: Change[], width: number): Sheet {
+export function drawChanges(changes: Change[], whole: number, isStill = false): Sheet {
+  const width = whole - 2 * PAD
   let out = ''
   let y = 0
   changes.forEach((change, i) => {
-    const h = changeHeight(change, width)
+    const h = changeHeight(change, whole)
     if (i % 2) out += box(0, y, width, h, SOFT, 0.07)
     out += box(0, y + 5, 4, h - 10, '#a6ec6c', 0.75, 2)
     out += words(46, y + 17.5, change.age, 11, '#a6ec6c', 'text-anchor="end" font-weight="700"')
-    wrap(change.subject, subjectRoom(width)).forEach((line, k) => {
+    wrap(change.subject, subjectRoom(whole)).forEach((line, k) => {
       out += words(58, y + 17.5 + k * 15, line, 12, INK)
     })
     y += h
   })
-  return sheet(width, Math.max(1, y), out)
+  return sheet(whole, Math.max(1, y), out, isStill)
 }

@@ -49,6 +49,11 @@ two settings as plugin options; leave them empty and the panel asks instead.
 To update: `/plugin marketplace update myco-panel`, then update the plugin from `/plugin`. To remove:
 `/plugin uninstall myco-panel@myco-panel`.
 
+## The look
+A pixel sponge, the fruiting body of the mycelium, frames the map and, thinner, each list. At rest a pore glints and a
+spore drifts now and then. While Claude works, buds and small mushrooms come up around the map and spores go to the note
+in use; they draw back when the turn ends. `motion: still` stops all of it. A very small pane leaves the frame out.
+
 ## Commands and options
 | Command | Does |
 |---|---|

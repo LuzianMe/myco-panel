@@ -18,6 +18,7 @@ declare module 'claude-code' {
       graph: Shaped<Graph | null>
       trail: Shaped<string[]>
       isRunning: Shaped<boolean>
+      endedAt: Shaped<number>
       view: Shaped<'map' | 'used' | 'look' | 'changes' | 'links'>
       page: Shaped<number>
       ask: Shaped<string>

@@ -1,0 +1,444 @@
+// Pure: the pixel-sponge look. Neighbouring pixels are merged into one path per color,
+// because a pane drawing may hold at most 131072 characters.
+
+export const CORAL = '#d97757'
+export const LIGHT = '#eda788'
+export const CREAM = '#f4e3cf'
+export const DEEP = '#a9533a'
+export const PORE = '#7d3a28'
+const LIP = '#f6c3a6'
+const GROUND = '#141722'
+/** One pixel, in drawing units: two pane pixels at the map's zoom. */
+export const PX = 1.82
+
+const r1 = (value: number): string => (Math.round(value * 10) / 10).toString()
+
+/** A fixed value in 0..1 for a number, so nothing wanders between two drawings. */
+export const noise = (k: number): number => {
+  const s = Math.sin(k * 127.1) * 43758.5453
+  return s - Math.floor(s)
+}
+
+/** A color moved toward white (`by` above 0) or toward black. */
+export function shade(color: string, by: number): string {
+  const to = by > 0 ? 255 : 0
+  const part = (at: number) => {
+    const v = parseInt(color.slice(at, at + 2), 16)
+    return Math.round(v + (to - v) * Math.abs(by))
+      .toString(16)
+      .padStart(2, '0')
+  }
+  return `#${part(1)}${part(3)}${part(5)}`
+}
+
+/** Pixels on a grid, kept sparse; a later one covers an earlier one. */
+export type Bits = Map<number, number>
+const WIDE = 4096
+export const set = (bits: Bits, i: number, j: number, code: number): void => {
+  if (i >= 0 && j >= 0 && i < WIDE) bits.set(j * WIDE + i, code)
+}
+
+/** One path per color: each run of pixels in a row is one short stroke. */
+export function paint(bits: Bits, colors: readonly string[], x = 0, y = 0, u = PX, opacity: readonly number[] = []): string {
+  const paths: { d: string; i: number; j: number }[] = colors.map(() => ({ d: '', i: 0, j: 0 }))
+  const keys = [...bits.keys()].sort((a, b) => a - b)
+  for (let k = 0; k < keys.length; ) {
+    const key = keys[k]!
+    const code = bits.get(key)!
+    const i = key % WIDE
+    const j = (key - i) / WIDE
+    let len = 1
+    while (i + len < WIDE && keys[k + len] === key + len && bits.get(key + len) === code) len++
+    const path = paths[code]!
+    path.d += path.d ? `m${i - path.i} ${j - path.j}h${len}` : `M${i} ${j}.5h${len}`
+    path.i = i + len
+    path.j = j
+    k += len
+  }
+  const body = paths
+    .map((path, code) =>
+      path.d ? `<path d="${path.d}" stroke="${colors[code]}"${opacity[code] === undefined ? '' : ` opacity="${opacity[code]}"`}/>` : '',
+    )
+    .join('')
+  return body ? `<g transform="translate(${r1(x)} ${r1(y)}) scale(${u})" fill="none" stroke-width="1.08">${body}</g>` : ''
+}
+
+/** Pixels of a disc around `cx, cy` (in pixels). */
+function disc(cx: number, cy: number, r: number, each: (i: number, j: number, d: number) => void): void {
+  for (let j = Math.floor(cy - r); j <= Math.ceil(cy + r); j++) {
+    for (let i = Math.floor(cx - r); i <= Math.ceil(cx + r); i++) {
+      const d = Math.hypot(i + 0.5 - cx, j + 0.5 - cy)
+      if (d <= r) each(i, j, d)
+    }
+  }
+}
+
+const TONES = [CORAL, CORAL, LIGHT, DEEP, PORE, LIP] as const
+const HALO = 0
+const BODY = 1
+const LIT = 2
+const SHADE = 3
+const HOLE = 4
+const UNDER = 5
+
+export type Spot = { x: number; y: number }
+export type Frame = { body: string; pores: Spot[]; line: number }
+
+type Grain = { line: number; step: number; base: number; vary: number; pore: number }
+const THICK: Grain = { line: 12, step: 9, base: 7.2, vary: 3.4, pore: 2.8 }
+const THIN: Grain = { line: 7, step: 6, base: 4, vary: 2.2, pore: 1.7 }
+const kept = new Map<string, Frame>()
+
+/** Points along the edge of a rectangle. */
+export function ring(x: number, y: number, w: number, h: number, step: number): Spot[] {
+  const out: Spot[] = []
+  const side = (x1: number, y1: number, x2: number, y2: number) => {
+    const count = Math.round(Math.hypot(x2 - x1, y2 - y1) / step)
+    for (let i = 0; i < count; i++) out.push({ x: x1 + ((x2 - x1) * i) / count, y: y1 + ((y2 - y1) * i) / count })
+  }
+  side(x, y, x + w, y)
+  side(x + w, y, x + w, y + h)
+  side(x + w, y + h, x, y + h)
+  side(x, y + h, x, y)
+  return out
+}
+
+/** The sponge around a `w` by `h` area whose corner is at 0, 0. */
+export function sponge(w: number, h: number, isThin = false, coarse = 1): Frame {
+  const name = `${Math.round(w)}x${Math.round(h)}${isThin ? 't' : ''}${coarse}`
+  const known = kept.get(name)
+  if (known) return known
+  const grain = isThin ? THIN : THICK
+  const u = PX * coarse
+  const lumps = ring(grain.line, grain.line, w - 2 * grain.line, h - 2 * grain.line, grain.step).map((p, i) => ({
+    x: p.x / u,
+    y: p.y / u,
+    r: (grain.base + grain.vary * noise(i)) / u,
+  }))
+  const cols = Math.floor(w / u)
+  const rows = Math.floor(h / u)
+  const halo = 2.2 / u
+  const depth = new Map<number, number>()
+  for (const lump of lumps) {
+    disc(lump.x, lump.y, lump.r + halo, (i, j, d) => {
+      if (i < 0 || j < 0 || i >= cols || j >= rows) return
+      const key = j * WIDE + i
+      depth.set(key, Math.max(depth.get(key) ?? -99, lump.r - d))
+    })
+  }
+  const deep = (i: number, j: number) => depth.get(j * WIDE + i) ?? -99
+  const solid = (i: number, j: number) => i >= 0 && deep(i, j) > 0
+  const bits: Bits = new Map()
+  const edge = grain.line / u
+  const off = (i: number, j: number) =>
+    Math.min(Math.abs(i + 0.5 - edge), Math.abs(i + 0.5 - (w / u - edge)), Math.abs(j + 0.5 - edge), Math.abs(j + 0.5 - (h / u - edge)))
+  for (const key of depth.keys()) {
+    const i = key % WIDE
+    const j = (key - i) / WIDE
+    let code = HALO
+    if (solid(i, j)) {
+      if (!solid(i, j - 1) || !solid(i - 1, j)) code = LIT
+      else if (!solid(i, j + 1) || !solid(i + 1, j)) code = SHADE
+      else code = off(i, j) < 0.7 || noise(i * 131 + j) > 0.9 ? LIT : BODY
+    }
+    bits.set(key, code)
+  }
+  const holes: { x: number; y: number; r: number }[] = []
+  const tries = Math.min(4000, lumps.length * 12)
+  for (let k = 0; k < tries; k++) {
+    const lump = lumps[Math.floor(noise(k) * lumps.length)]!
+    const x = lump.x + (noise(k + 0.3) - 0.5) * lump.r * 1.5
+    const y = lump.y + (noise(k + 0.7) - 0.5) * lump.r * 1.5
+    const r = 1.15 + (grain.pore / u) * noise(k + 1.9) ** 2
+    if (holes.some(o => Math.hypot(o.x - x, o.y - y) < o.r + r + 1.1)) continue
+    const inside: number[] = []
+    let isClear = true
+    disc(x, y, r, (i, j) => {
+      if (deep(i, j) < 0.7) isClear = false
+      else inside.push(j * WIDE + i)
+    })
+    if (!isClear || inside.length === 0) continue
+    holes.push({ x, y, r })
+    const mine = new Set(inside)
+    for (const key of inside) bits.set(key, HOLE)
+    for (const key of inside) if (!mine.has(key + WIDE) && bits.has(key + WIDE)) bits.set(key + WIDE, UNDER)
+  }
+  const frame: Frame = {
+    body: paint(bits, TONES, 0, 0, u, [0.35]),
+    pores: holes.filter(hole => hole.r > 1.5).map(hole => ({ x: hole.x * u, y: hole.y * u })),
+    line: grain.line,
+  }
+  // A few sizes are enough: the pane changes shape rarely.
+  if (kept.size > 12) kept.clear()
+  kept.set(name, frame)
+  return frame
+}
+
+const SHROOMS = {
+  big: ['...ccccc...', '.ccwwccccc.', '.cwwcccwcc.', 'ccccccccccc', 'ccwccccwwcc', 'ddddddddddd', '....sss....', '....sss....', '...sssss...'],
+  small: ['..ccc..', '.cwccc.', 'cccccwc', 'ddddddd', '..sss..', '..sss..'],
+  tiny: ['.ccc.', 'cwccc', 'ddddd', '.sss.'],
+}
+export type Shroom = keyof typeof SHROOMS
+
+/** A pixel mushroom standing on `x, y` (the middle of its foot), `u` units a pixel. */
+export function mushroom(x: number, y: number, u: number, kind: Shroom, cap: string = CORAL, turn = 0): string {
+  const art = SHROOMS[kind]
+  const half = art[0]!.length / 2
+  const colors = [GROUND, cap, CREAM, shade(cap, -0.22)]
+  const ground: Bits = new Map()
+  const bits: Bits = new Map()
+  art.forEach((row, j) =>
+    [...row].forEach((ch, i) => {
+      if (ch === '.') return
+      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) set(ground, i + dx, j + dy, 0)
+      set(bits, i + 1, j + 1, ch === 'c' ? 1 : ch === 'd' ? 3 : 2)
+    }),
+  )
+  const all = new Map([...ground, ...bits])
+  return `<g transform="translate(${r1(x)} ${r1(y)}) rotate(${turn})">${paint(all, colors, -(half + 1) * u, -(art.length + 1) * u, u)}</g>`
+}
+
+// 5 by 7 letters, one number per row, the left pixel the highest of five bits.
+const FONT: Record<string, number[]> = {
+  A: [14, 17, 17, 31, 17, 17, 17],
+  B: [30, 17, 17, 30, 17, 17, 30],
+  C: [14, 17, 16, 16, 16, 17, 14],
+  D: [30, 17, 17, 17, 17, 17, 30],
+  E: [31, 16, 16, 30, 16, 16, 31],
+  F: [31, 16, 16, 30, 16, 16, 16],
+  G: [14, 17, 16, 23, 17, 17, 15],
+  H: [17, 17, 17, 31, 17, 17, 17],
+  I: [14, 4, 4, 4, 4, 4, 14],
+  J: [7, 2, 2, 2, 2, 18, 12],
+  K: [17, 18, 20, 24, 20, 18, 17],
+  L: [16, 16, 16, 16, 16, 16, 31],
+  M: [17, 27, 21, 21, 17, 17, 17],
+  N: [17, 25, 21, 19, 17, 17, 17],
+  O: [14, 17, 17, 17, 17, 17, 14],
+  P: [30, 17, 17, 30, 16, 16, 16],
+  Q: [14, 17, 17, 17, 21, 18, 13],
+  R: [30, 17, 17, 30, 20, 18, 17],
+  S: [15, 16, 16, 14, 1, 1, 30],
+  T: [31, 4, 4, 4, 4, 4, 4],
+  U: [17, 17, 17, 17, 17, 17, 14],
+  V: [17, 17, 17, 17, 17, 10, 4],
+  W: [17, 17, 17, 21, 21, 21, 10],
+  X: [17, 17, 10, 4, 10, 17, 17],
+  Y: [17, 17, 10, 4, 4, 4, 4],
+  Z: [31, 1, 2, 4, 8, 16, 31],
+  0: [14, 17, 19, 21, 25, 17, 14],
+  1: [4, 12, 4, 4, 4, 4, 14],
+  2: [14, 17, 1, 2, 4, 8, 31],
+  3: [31, 2, 4, 2, 1, 17, 14],
+  4: [2, 6, 10, 18, 31, 2, 2],
+  5: [31, 16, 30, 1, 1, 17, 14],
+  6: [6, 8, 16, 30, 17, 17, 14],
+  7: [31, 1, 2, 4, 8, 8, 8],
+  8: [14, 17, 17, 14, 17, 17, 14],
+  9: [14, 17, 17, 15, 1, 2, 12],
+  '-': [0, 0, 0, 31, 0, 0, 0],
+  _: [0, 0, 0, 0, 0, 0, 31],
+  '.': [0, 0, 0, 0, 0, 12, 12],
+  ',': [0, 0, 0, 0, 12, 4, 8],
+  ':': [0, 12, 12, 0, 12, 12, 0],
+  '/': [0, 1, 2, 4, 8, 16, 0],
+  "'": [4, 4, 8, 0, 0, 0, 0],
+  '?': [14, 17, 1, 2, 4, 0, 4],
+  '…': [0, 0, 0, 0, 0, 21, 21],
+  ' ': [0, 0, 0, 0, 0, 0, 0],
+}
+
+/** Whether every letter has a pixel shape; other scripts stay in the ordinary font. */
+export const canSpell = (text: string): boolean => [...text.toUpperCase()].every(ch => ch in FONT)
+
+/** Width of pixel lettering, `u` units a pixel. */
+export const spellWidth = (text: string, u: number): number => Math.max(0, [...text].length * 6 - 1) * u
+
+/** Pixel lettering with its baseline at `y`. */
+export function spell(x: number, y: number, text: string, u: number, fill: string): string {
+  const bits: Bits = new Map()
+  ;[...text.toUpperCase()].forEach((ch, k) => {
+    ;(FONT[ch] ?? FONT['?']!).forEach((row, j) => {
+      for (let i = 0; i < 5; i++) if (row & (16 >> i)) set(bits, k * 6 + i, j, 0)
+    })
+  })
+  const label = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  return `<g aria-label="${label}">${paint(bits, [fill], x, y - 7 * u, u)}</g>`
+}
+
+/** A rectangle with stepped corners. */
+export function steps(x: number, y: number, w: number, h: number, k: number): string {
+  return `M${r1(x + 2 * k)} ${r1(y)}h${r1(w - 4 * k)}v${k}h${k}v${k}h${k}v${r1(h - 4 * k)}h${-k}v${k}h${-k}v${k}h${r1(4 * k - w)}v${-k}h${-k}v${-k}h${-k}v${r1(4 * k - h)}h${k}v${-k}h${k}z`
+}
+
+/** A card: a soft fill, a stepped coral edge and a few pores in it. */
+export function card(x: number, y: number, w: number, h: number): string {
+  const k = 2
+  let out =
+    `<path d="${steps(x, y, w, h, k)}" fill="${CORAL}" opacity=".1" data-card=""/>` +
+    `<path d="${steps(x + 1, y + 1, w - 2, h - 2, k)}" fill="none" stroke="${CORAL}" stroke-width="2" opacity=".75"/>`
+  const seed = Math.round(w * 7 + h)
+  for (let i = 0; i < Math.floor(w / 46); i++) {
+    const px = x + 8 + noise(seed + i) * (w - 18)
+    const isTop = noise(seed + i + 0.5) > 0.5
+    out += `<path d="M${r1(px)} ${r1(isTop ? y : y + h - 2)}h${noise(seed + i + 0.2) > 0.6 ? 4 : 2}v2h${noise(seed + i + 0.2) > 0.6 ? -4 : -2}z" fill="${PORE}"/>`
+  }
+  return out
+}
+
+/** A note as a small spongy cluster: lit above, shaded below, with a pore when large. */
+export function cluster(x: number, y: number, r: number, color: string, opacity = 1, seed = 0): string {
+  const u = PX
+  const size = Math.max(1.4, r / u)
+  const span = Math.ceil(size)
+  const bits: Bits = new Map()
+  disc(span, span, size, (i, j) => {
+    const dx = i + 0.5 - span
+    const dy = j + 0.5 - span
+    const d = Math.hypot(dx, dy)
+    set(bits, i, j, d > size - 1.1 ? (dx + dy < 0 ? 1 : 2) : 0)
+  })
+  if (size >= 2.6) {
+    const i = span + (noise(seed) > 0.5 ? 0 : -1)
+    const j = span + (noise(seed + 1) > 0.5 ? 0 : -1)
+    set(bits, i, j, 3)
+    if (size >= 3.4) set(bits, i + 1, j, 3)
+  }
+  const out = paint(bits, [color, shade(color, 0.4), shade(color, -0.3), shade(color, -0.55)], x - span * u, y - span * u, u)
+  return opacity === 1 ? out : `<g opacity="${r1(opacity)}">${out}</g>`
+}
+
+/** A ring of single pixels. */
+export function halo(x: number, y: number, r: number, color: string, u = PX): string {
+  const bits: Bits = new Map()
+  const size = r / u
+  const span = Math.ceil(size) + 1
+  const count = Math.ceil(size * 7)
+  for (let k = 0; k < count; k++) {
+    const a = (k / count) * Math.PI * 2
+    set(bits, Math.floor(span + size * Math.cos(a)), Math.floor(span + size * Math.sin(a)), 0)
+  }
+  return paint(bits, [color], x - span * u, y - span * u, u)
+}
+
+/** The pixels a curve passes, `wide` pixels thick, added to `bits`; `gap` leaves it dotted. */
+export function trace(bits: Bits, at: (t: number) => Spot, length: number, wide: number, code: number, u = PX, gap = 1): void {
+  const count = Math.max(2, Math.ceil(length / (u * 0.8)))
+  for (let k = 0; k <= count; k++) {
+    if (gap > 1 && k % gap) continue
+    const p = at(k / count)
+    const i = Math.round(p.x / u - wide / 2)
+    const j = Math.round(p.y / u - wide / 2)
+    for (let dx = 0; dx < wide; dx++) for (let dy = 0; dy < wide; dy++) set(bits, i + dx, j + dy, code)
+  }
+}
+
+// ── Movement. Every timing starts in the past, so a redraw does not restart it. ──
+
+export type Clock = (seconds: number, offset?: number) => string
+
+const square = (x: number, y: number, size: number, fill: string, body: string): string =>
+  `<rect x="${r1(x)}" y="${r1(y)}" width="${r1(size)}" height="${r1(size)}" fill="${fill}" opacity="0">${body}</rect>`
+
+/** At rest: a pore catches the light now and then, and a spore leaves a mushroom. */
+export function idle(frame: Frame, caps: Spot[], loop: Clock): string {
+  let out = ''
+  const step = Math.max(1, Math.floor(frame.pores.length / 7))
+  for (let k = 0; k < 7 && k * step < frame.pores.length; k++) {
+    const p = frame.pores[k * step + (k % step)]!
+    const timing = loop(9 + (k % 3) * 2, k * 2.7)
+    out += square(p.x - PX, p.y - PX, PX * 2, CREAM, `<animate attributeName="opacity" values="0;0;.95;0;0" keyTimes="0;.86;.91;.96;1" ${timing}/>`)
+  }
+  caps.forEach((cap, k) => {
+    const timing = loop(11 + k * 2, k * 4.1)
+    const drift = k % 2 ? -9 : 9
+    out += square(
+      -PX / 2,
+      -PX / 2,
+      PX * 1.5,
+      LIGHT,
+      `<animateMotion path="M${r1(cap.x)} ${r1(cap.y)}q${drift} -16 ${r1(drift / 3)} -38" keyPoints="0;1;1" keyTimes="0;.4;1" calcMode="linear" ${timing}/>` +
+        `<animate attributeName="opacity" values="0;.9;0;0" keyTimes="0;.12;.4;1" ${timing}/>`,
+    )
+  })
+  return out
+}
+
+/** A bud of sponge, `r` units across, with one pore. */
+function bud(x: number, y: number, r: number): string {
+  return cluster(x, y, r, CORAL, 1, Math.round(x + y))
+}
+
+type Growth = { x: number; y: number; turn: number; isShroom: boolean }
+
+/** Where things grow: spread over the sponge, clear of the standing mushrooms. */
+function sites(frame: Frame, w: number, h: number): Growth[] {
+  const inner = frame.line + 7
+  return [
+    { x: w * 0.3, y: inner, turn: 180, isShroom: false },
+    { x: w - inner, y: h * 0.62, turn: -90, isShroom: true },
+    { x: inner, y: h * 0.36, turn: 90, isShroom: false },
+    { x: w * 0.56, y: h - inner, turn: 0, isShroom: true },
+    { x: w - inner, y: h * 0.25, turn: -90, isShroom: false },
+    { x: inner, y: h * 0.72, turn: 90, isShroom: false },
+  ]
+}
+
+const stageOf = (site: Growth, stage: number): string =>
+  site.isShroom
+    ? mushroom(site.x, site.y, 1.6 + stage * 0.75, stage === 0 ? 'tiny' : 'small', stage === 2 ? CORAL : LIGHT, site.turn)
+    : bud(site.x, site.y, 3.6 + stage * 3)
+
+/** While Claude works: buds swell and small mushrooms come up, then draw back, one after another. */
+export function growing(frame: Frame, w: number, h: number, loop: Clock): string {
+  // Each size shows for its own part of the cycle; between them the spot is bare.
+  const shown = ['0;1;0;0;0;1;0', '0;0;1;0;1;0;0', '0;0;0;1;0;0;0']
+  return sites(frame, w, h)
+    .map((site, k) => {
+      const timing = loop(9, k * 1.5)
+      return shown
+        .map(
+          (values, stage) =>
+            `<g opacity="0">${stageOf(site, stage)}<animate attributeName="opacity" calcMode="discrete" values="${values}" keyTimes="0;.05;.13;.22;.55;.64;.72" ${timing}/></g>`,
+        )
+        .join('')
+    })
+    .join('')
+}
+
+/** Spores carried from the sponge to the note in use. */
+export function feeding(frame: Frame, w: number, h: number, to: Spot, loop: Clock): string {
+  return sites(frame, w, h)
+    .filter((_, k) => k % 2 === 0)
+    .map((from, k) => {
+      const timing = loop(4.5, k * 1.5)
+      const via = { x: (from.x + to.x) / 2 + (k - 1) * 26, y: (from.y + to.y) / 2 - 18 }
+      return square(
+        -PX,
+        -PX,
+        PX * 2,
+        LIGHT,
+        `<animateMotion path="M${r1(from.x)} ${r1(from.y)}Q${r1(via.x)} ${r1(via.y)} ${r1(to.x)} ${r1(to.y)}" ${timing}/>` +
+          `<animate attributeName="opacity" values="0;.85;.85;0" ${timing}/>`,
+      )
+    })
+    .join('')
+}
+
+/** Just after a turn: what grew draws back once and is gone. */
+export const SETTLE_MS = 1500
+export function settling(frame: Frame, w: number, h: number, since: number): string {
+  const timing = `begin="-${r1(since / 1000)}s" dur="${SETTLE_MS / 1000}s" fill="freeze"`
+  const shown = ['0;0;1;0', '0;1;0;0', '1;0;0;0']
+  return sites(frame, w, h)
+    .map(site =>
+      shown
+        .map(
+          (values, stage) =>
+            `<g opacity="0">${stageOf(site, stage)}<animate attributeName="opacity" calcMode="discrete" values="${values}" keyTimes="0;.3;.6;.9" ${timing}/></g>`,
+        )
+        .join(''),
+    )
+    .join('')
+}

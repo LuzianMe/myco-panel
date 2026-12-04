@@ -1,5 +1,9 @@
 // Pure: reads links and areas out of note texts, picks what to draw, draws the SVG.
 import type { Graph, GraphNote, Used } from '../types'
+import {
+  CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, mushroom, paint, settling, shade, spell,
+  spellWidth, sponge, trace, type Bits,
+} from './pixel'
 
 export const PALETTE = ['#a6ec6c', '#3fd6b8', '#ff9a3c', '#c79bff', '#ff6f86', '#e8df7a', '#5ec8ff', '#f27fd0']
 const OTHER = '#948a9a'
@@ -187,6 +191,8 @@ export type Scene = {
   notes: number | undefined
   checkedAt: string
   toLookAt: number | undefined
+  /** When the last turn ended, for what grew to draw back. */
+  endedAt?: number
   /** What the person asked in this turn, "" when not known. */
   ask: string
   fresh?: { text: string; isStale: boolean }
@@ -199,15 +205,11 @@ const DONE: Record<Used['use'], string> = { edited: 'Last edited', read: 'Last r
 
 export const INK = '#e6e9f2'
 export const SOFT = '#8d94a8'
-const PANEL = '#8d94a8'
 const THREAD = '#7fae8a'
 
 export const cut = (text: string, most: number): string => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
 export const words = (x: number, y: number, text: string, size: number, fill: string, extra = ''): string =>
   `<text x="${n(x)}" y="${n(y)}" font-size="${size}" fill="${fill}" ${extra}>${esc(text)}</text>`
-const panel = (x: number, y: number, w: number, h: number): string =>
-  `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="10" fill="${PANEL}" opacity="0.1"/>`
-
 type Box = { x: number; y: number; w: number; h: number }
 
 export type Strand = { area: string; from: Dot; via: Dot; to: Dot; depth: number; isTip: boolean }
@@ -271,14 +273,55 @@ export function seat(graph: Graph, places: Map<number, Dot>): Map<number, Dot> {
   return out
 }
 
+/** A heading in pixel letters; a name they cannot spell keeps the ordinary font. */
+export const heading = (x: number, y: number, text: string, u: number, fill: string): string =>
+  canSpell(text) ? spell(x, y, text, u, fill) : words(x, y, text, u * 8, fill, 'font-weight="800"')
+
+/** How much of each side the sponge takes. */
+const RIM = 18
+/** Below this height the sponge would crush the map, so it is left out. */
+const LOWEST = 120
+
+/** The sponge around the map, its mushrooms, and what moves on it. */
+function framed(scene: Scene, area: Box, active: Dot | undefined, loop: (seconds: number, offset?: number) => string, coarse: number): { back: string; front: string } {
+  const { w, h } = area
+  const frame = sponge(w, h, false, coarse)
+  const small = Math.min(1, Math.max(0.55, Math.min(w, h) / 380))
+  const u = (size: number) => size * small
+  const foot = h - frame.line - 3
+  const mushrooms =
+    mushroom(30 * small + 8, foot, u(3.9), 'big') +
+    mushroom(72 * small + 8, foot + 1, u(3.1), 'small', LIGHT) +
+    mushroom(w - 22 * small - 10, foot, u(3.8), 'small') +
+    mushroom(w - frame.line - 2, 40 * small + 12, u(3.1), 'small', LIGHT, -90)
+  const caps = [
+    { x: 30 * small + 8, y: foot - u(36) },
+    { x: w - 22 * small - 10, y: foot - u(24) },
+    { x: 72 * small + 8, y: foot - u(20) },
+  ]
+  let moving = ''
+  if (!scene.isStill) {
+    const since = scene.endedAt === undefined ? SETTLE_MS : scene.now - scene.endedAt
+    if (scene.isRunning) {
+      const to = active && { x: active.x - area.x, y: active.y - area.y }
+      moving = growing(frame, w, h, loop) + (to ? feeding(frame, w, h, to, loop) : '')
+    } else if (since >= 0 && since < SETTLE_MS) moving = settling(frame, w, h, since)
+    moving += idle(frame, caps, loop)
+  }
+  const place = (body: string) => `<g transform="translate(${n(area.x)} ${n(area.y)})">${body}</g>`
+  return { back: place(frame.body), front: place(mushrooms + moving) }
+}
+
 /** The colony of areas with the notes inside it, drawn into `box`. */
-function colony(graph: Graph, scene: Scene, box: Box): string {
+function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
   const { used, trail, now, label, isStill } = scene
+  const rim = area.h < LOWEST ? 0 : RIM
+  const box = { x: area.x + rim, y: area.y + rim, w: area.w - 2 * rim, h: area.h - 2 * rim }
   const cx = box.x + box.w / 2
   const cy = box.y + box.h / 2
   // Area names need room around the colony.
-  const named = box.w >= 340 && box.h >= 230
-  const maxX = (box.w / 2 - (named ? 86 : 8)) / 1.1
+  const named = box.w >= 320 && box.h >= 210
+  const maxX = (box.w / 2 - (named ? 76 : 8)) / 1.1
   const maxY = (box.h / 2 - (named ? 22 : 6)) / 1.1
   // Neither way much longer than the other, however the pane is shaped.
   const rx = Math.max(30, Math.min(maxX, maxY * 1.35))
@@ -307,22 +350,36 @@ function colony(graph: Graph, scene: Scene, box: Box): string {
   let tips = 0
   const strands = strandsOf(graph)
   const xy = (p: Dot) => `${n(scaled(p).x)} ${n(scaled(p).y)}`
+  // Strands as stepped pixel threads, one set of pixels for each color and brightness.
+  const threadsOf = new Map<string, Bits>()
   for (const strand of strands) {
     const arc = arcs.get(strand.area)!
     const bright = arc === lit
     // The trunk is thickest; each fork is finer.
-    const width = (strand.depth === 4 ? (bright ? 3.6 : 2.2) : strand.depth * (bright ? 0.75 : 0.5)) * grain
-    out += `<path d="M${xy(strand.from)}Q${xy(strand.via)} ${xy(strand.to)}" fill="none" stroke="${arc.color}" stroke-width="${n(width)}" stroke-linecap="round" opacity="${bright ? 0.9 : 0.48}"/>`
+    const wide = strand.depth === 4 ? (bright ? 3 : 2) : strand.depth >= 2 && bright ? 2 : 1
+    const look = `${arc.color} ${bright ? 0.9 : 0.5}`
+    let bits = threadsOf.get(look)
+    if (!bits) threadsOf.set(look, (bits = new Map()))
+    const [from, via, to] = [scaled(strand.from), scaled(strand.via), scaled(strand.to)]
+    const curve = (t: number) => ({
+      x: (1 - t) * (1 - t) * from.x + 2 * (1 - t) * t * via.x + t * t * to.x,
+      y: (1 - t) * (1 - t) * from.y + 2 * (1 - t) * t * via.y + t * t * to.y,
+    })
+    trace(bits, curve, Math.hypot(via.x - from.x, via.y - from.y) + Math.hypot(to.x - via.x, to.y - via.y), wide, 0)
     if (!strand.isTip) continue
     const end = scaled(strand.to)
-    out += `<circle cx="${n(end.x)}" cy="${n(end.y)}" r="${bright ? 1.5 : 1}" fill="${arc.color}" opacity="${bright ? 1 : 0.6}"/>`
+    out += `<rect x="${n(end.x - PX)}" y="${n(end.y - PX)}" width="${n(PX * 2)}" height="${n(PX * 2)}" fill="${arc.color}" opacity="${bright ? 1 : 0.65}"/>`
     const seed = jitter(`${strand.area}${xy(strand.to)}`)
     if (!isStill && tips < 9 && seed > 0.7) {
       tips++
-      out += `<circle cx="${n(end.x)}" cy="${n(end.y)}" r="1.7" fill="${arc.color}" opacity="0.2"><animate attributeName="opacity" values=".15;1;.15" ${loop(3.5 + 2 * seed, 4 * seed)}/></circle>`
+      out += `<rect x="${n(end.x - PX)}" y="${n(end.y - PX)}" width="${n(PX * 2)}" height="${n(PX * 2)}" fill="${shade(arc.color, 0.5)}" opacity="0"><animate attributeName="opacity" values="0;1;0" ${loop(3.5 + 2 * seed, 4 * seed)}/></rect>`
     }
   }
-  out += `<circle cx="${n(cx)}" cy="${n(cy)}" r="3" fill="${THREAD}"/>`
+  for (const [look, bits] of threadsOf) {
+    const [color, opacity] = look.split(' ')
+    out += paint(bits, [color!], 0, 0, PX, [Number(opacity)])
+  }
+  out += cluster(cx, cy, 4, THREAD)
 
   if (named) {
     for (const arc of arcs.values()) {
@@ -348,6 +405,8 @@ function colony(graph: Graph, scene: Scene, box: Box): string {
       .forEach(link => keep.add(link))
   }
   const threads: string[] = []
+  const faint: Bits = new Map()
+  const close: Bits = new Map()
   for (const [a, b] of keep) {
     const p = at(a)
     const q = at(b)
@@ -359,13 +418,24 @@ function colony(graph: Graph, scene: Scene, box: Box): string {
     const dy = q.y - p.y
     const path = `M${n(p.x)} ${n(p.y)}C${n(p.x + dx / 3 - dy * bend)} ${n(p.y + dy / 3 + dx * bend)} ${n(p.x + (2 * dx) / 3 - dy * turn)} ${n(p.y + (2 * dy) / 3 + dx * turn)} ${n(q.x)} ${n(q.y)}`
     threads.push(path)
-    out += `<path d="${path}" fill="none" stroke="${THREAD}" stroke-width="${near ? 1.1 : 0.6}" opacity="${near ? 0.6 : 0.16}"/>`
+    const c1 = { x: p.x + dx / 3 - dy * bend, y: p.y + dy / 3 + dx * bend }
+    const c2 = { x: p.x + (2 * dx) / 3 - dy * turn, y: p.y + (2 * dy) / 3 + dx * turn }
+    const curve = (t: number) => {
+      const s = 1 - t
+      return {
+        x: s * s * s * p.x + 3 * s * s * t * c1.x + 3 * s * t * t * c2.x + t * t * t * q.x,
+        y: s * s * s * p.y + 3 * s * s * t * c1.y + 3 * s * t * t * c2.y + t * t * t * q.y,
+      }
+    }
+    // Links are dotted, so they read apart from the strands.
+    trace(near ? close : faint, curve, Math.hypot(dx, dy) * 1.15, 1, 0, PX, near ? 2 : 3)
   }
+  out += paint(faint, [THREAD], 0, 0, PX, [0.3]) + paint(close, [THREAD], 0, 0, PX, [0.8])
   if (!isStill) {
     const step = Math.max(1, Math.floor(threads.length / 4))
     for (let k = 0; k < 4 && k * step < threads.length; k++) {
       const timing = loop(7 + k, k * 2.3)
-      out += `<circle r="1.8" fill="#b6f09a" opacity="0"><animateMotion path="${threads[k * step]}" ${timing}/><animate attributeName="opacity" values="0;.9;.9;0" ${timing}/></circle>`
+      out += `<rect x="-1.8" y="-1.8" width="3.6" height="3.6" fill="#b6f09a" opacity="0"><animateMotion path="${threads[k * step]}" ${timing}/><animate attributeName="opacity" values="0;.9;.9;0" ${timing}/></rect>`
     }
   }
 
@@ -384,20 +454,23 @@ function colony(graph: Graph, scene: Scene, box: Box): string {
     const color = arcOf(note).color
     const r = sizeOf(i)
     const warmth = one?.at === undefined ? 0 : Math.max(0, 1 - (now - one.at) / GLOW_MS)
-    if (warmth > 0) out += `<circle cx="${n(p.x)}" cy="${n(p.y)}" r="${n(r + 5)}" fill="${color}" opacity="${n(0.1 + 0.22 * warmth)}"/>`
-    out += `<circle cx="${n(p.x)}" cy="${n(p.y)}" r="${n(r)}" fill="${color}" opacity="${one ? 1 : 0.55}"/>`
-    if (one?.use === 'edited') out += `<circle cx="${n(p.x)}" cy="${n(p.y)}" r="${n(r + 3)}" fill="none" stroke="${color}" stroke-width="1.2"/>`
+    if (warmth > 0) out += cluster(p.x, p.y, r + 5, color, 0.1 + 0.22 * warmth)
+    // The note in use is a mushroom of its area; the others are clusters.
+    if (i !== active) out += cluster(p.x, p.y, r, color, one ? 1 : 0.65, i)
+    if (one?.use === 'edited') out += halo(p.x, p.y, r + 4, color)
   }
 
   if (active >= 0 && places.has(active)) {
     const p = at(active)
     const color = arcOf(graph.notes[active]!).color
-    const r = sizeOf(active) + 5
-    out += `<circle cx="${n(p.x)}" cy="${n(p.y)}" r="${n(r)}" fill="none" stroke="${color}" stroke-width="1.6"/>`
+    const r = sizeOf(active) + 9
+    out += halo(p.x, p.y, r + 1, shade(color, 0.45))
+    out += mushroom(p.x, p.y + 10 * grain, 2.7 * grain, 'small', shade(color, 0.15))
     if (scene.isRunning && !isStill) {
-      const timing = loop(1.6)
-      out += `<circle cx="${n(p.x)}" cy="${n(p.y)}" r="${n(r)}" fill="none" stroke="${color}" stroke-width="2"><animate attributeName="r" values="${n(r)};${n(r + 18)}" ${timing}/><animate attributeName="opacity" values=".9;0" ${timing}/></circle>`
-      out += `<circle r="3" fill="#e8df7a"><animateMotion path="M${n(cx)} ${n(cy)}L${n(p.x)} ${n(p.y)}" ${timing}/></circle>`
+      const timing = loop(2.4)
+      for (let k = 1; k <= 3; k++) {
+        out += `<g opacity="0">${halo(p.x, p.y, r + k * 5, color)}<animate attributeName="opacity" calcMode="discrete" values="${['0;.9;0;0;0', '0;0;.6;0;0', '0;0;0;.35;0'][k - 1]}" ${timing}/></g>`
+      }
     }
   }
 
@@ -416,7 +489,9 @@ function colony(graph: Graph, scene: Scene, box: Box): string {
       out += words(p.x, y, name, 11, i === active ? INK : '#c3c9da', 'text-anchor="middle" stroke="#111420" stroke-width="3" stroke-linejoin="round" paint-order="stroke"')
     }
   }
-  return out
+  if (!rim) return out
+  const frame = framed(scene, area, active >= 0 && places.has(active) ? at(active) : undefined, loop, coarse)
+  return frame.back + out + frame.front
 }
 
 const colorIn = (graph: Graph, path: string | undefined): string => {
@@ -442,8 +517,8 @@ function story(graph: Graph, scene: Scene, box: Box): string {
   const asked = latest?.why?.ask || scene.ask
   const lines = [asked ? `“${asked}”` : '', why].filter(Boolean)
   let out =
-    panel(box.x, box.y, box.w, box.h) +
-    `<rect x="${box.x + 8}" y="${box.y + 10}" width="3.5" height="${box.h - 20}" rx="1.75" fill="${color}"/>` +
+    card(box.x, box.y, box.w, box.h) +
+    `<path d="M${box.x + 8} ${box.y + 12}h4v${box.h - 24}h-4z" fill="${color}"/>` +
     words(box.x + 20, box.y + 17, cut([kicker, meta].filter(Boolean).join(' · '), most), 11, SOFT) +
     words(box.x + 20, box.y + 36, cut(name, Math.floor((box.w - 28) / 9)), 15.5, INK, 'font-weight="700"')
   lines.forEach((line, k) => {
@@ -462,7 +537,8 @@ function recent(graph: Graph, scene: Scene, box: Box, count: number): string {
       const y = box.y + 13 + k * 19
       const room = Math.floor((box.w - 68) / 6)
       return (
-        `<g opacity="${fade[k] ?? 0.3}"><circle cx="${box.x + 10}" cy="${y - 3.5}" r="3.2" fill="${colorIn(graph, one.path)}"/>` +
+        `<g opacity="${fade[k] ?? 0.3}">` +
+        cluster(box.x + 10, y - 3.5, 4.2, colorIn(graph, one.path)) +
         words(box.x + 20, y, cut(stem(scene, one.path), room), 12, INK) +
         words(box.x + box.w - 4, y, one.use === 'shell' ? 'shell' : one.use, 10.5, one.use === 'edited' ? '#ffb454' : SOFT, 'text-anchor="end"') +
         '</g>'
@@ -497,7 +573,7 @@ function totals(scene: Scene, x: number, y: number): string {
 function stack(scene: Scene, box: Box): string {
   const step = (box.h - 12) / 3
   return (
-    panel(box.x, box.y, box.w, box.h) +
+    card(box.x, box.y, box.w, box.h) +
     countsOf(scene)
       .map(([value, name, color], k) => {
         const y = box.y + 6 + step * k + step / 2 + 4.5
@@ -516,7 +592,7 @@ export const ZOOM = 1.1
 function changed(scene: Scene, box: Box): string {
   const room = Math.floor((box.w - 44) / 5.9)
   return (
-    words(box.x + 8, box.y + 12, 'LATEST CHANGES', 9, SOFT, 'font-weight="800" letter-spacing="1"') +
+    heading(box.x + 8, box.y + 12, 'LATEST CHANGES', 1.2, LIGHT) +
     (scene.changes ?? [])
       .slice(0, 3)
       .map(
@@ -528,13 +604,29 @@ function changed(scene: Scene, box: Box): string {
   )
 }
 
+/** The most characters the app takes in one drawing. */
+export const LIMIT = 131072
+
+/** A very large pane gets bigger pixels in its sponge, so the drawing still fits. */
 export function draw(graph: Graph, scene: Scene): string {
+  let out = ''
+  for (const coarse of [1, 1.5, 2.2, 3.2]) {
+    out = drawAt(graph, scene, coarse)
+    if (out.length <= LIMIT) break
+  }
+  return out
+}
+
+function drawAt(graph: Graph, scene: Scene, coarse: number): string {
   const W = Math.round(scene.width / ZOOM)
   const H = Math.round(scene.height / ZOOM)
   // Wider markup than the pane, so the surface scales it down to the pane's width.
   let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.width * 3}" height="${scene.height * 3}" viewBox="0 0 ${W} ${H}" font-family="ui-sans-serif, system-ui, sans-serif">`
   const count = scene.notes === undefined ? 'checking…' : `${scene.notes} notes`
-  out += words(2, 16, scene.title, 15, INK, 'font-weight="700"')
+  // The name in pixel letters, shorter when the pane is narrow.
+  const name = cut(scene.title, Math.max(6, Math.floor(W / 30)))
+  const titled = canSpell(name) ? spell(2, 17, name, 1.8, CREAM) : words(2, 16, name, 15, INK, 'font-weight="700"')
+  out += titled
   // Beside the count: whether the notes are saved. A narrow pane keeps that alone.
   const saved = scene.fresh
     ? `<tspan fill="${scene.fresh.isStale ? '#ffb454' : '#a6ec6c'}"${scene.fresh.isStale ? ' font-weight="700"' : ''}>${esc(scene.fresh.text)}</tspan>`
@@ -551,7 +643,7 @@ export function draw(graph: Graph, scene: Scene): string {
     const x = W - side
     const card = H >= 200 ? 84 : 70
     const shown = fits(H - 28 - card - 6 - 24, 4)
-    out += colony(graph, scene, { x: 0, y: 24, w: x - 12, h: H - 24 })
+    out += colony(graph, scene, { x: 0, y: 24, w: x - 12, h: H - 24 }, coarse)
     out += story(graph, scene, { x, y: 28, w: side, h: card })
     out += recent(graph, scene, { x, y: 28 + card + 4, w: side, h: shown * 19 }, shown)
     const below = 28 + card + 8 + shown * 19
@@ -563,7 +655,7 @@ export function draw(graph: Graph, scene: Scene): string {
     const shown = fits(H >= 360 ? 19 : 0, 1)
     const side = 90
     const top = H - card - 2 - (shown ? shown * 19 + 4 : 0)
-    out += colony(graph, scene, { x: 0, y: 24, w: W, h: top - 26 })
+    out += colony(graph, scene, { x: 0, y: 24, w: W, h: top - 26 }, coarse)
     out += story(graph, scene, { x: 0, y: top, w: W - side - 6, h: card })
     out += stack(scene, { x: W - side, y: top, w: side, h: card })
     out += recent(graph, scene, { x: 4, y: top + card + 4, w: W - 4, h: shown * 19 }, shown)
@@ -574,7 +666,7 @@ export function draw(graph: Graph, scene: Scene): string {
     const left = Math.round((W - wide) / 2)
     const extra = H >= 600 ? block : 0
     const room = Math.max(60, H - 26 - card - 6 - shown * 19 - 28 - extra)
-    out += colony(graph, scene, { x: 0, y: 24, w: W, h: room })
+    out += colony(graph, scene, { x: 0, y: 24, w: W, h: room }, coarse)
     out += story(graph, scene, { x: left, y: 26 + room, w: wide, h: card })
     out += recent(graph, scene, { x: left + 4, y: 26 + room + card + 4, w: wide - 4, h: shown * 19 }, shown)
     if (extra) out += changed(scene, { x: left, y: 26 + room + card + 6 + shown * 19, w: wide, h: extra })

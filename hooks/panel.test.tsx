@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { ZOOM, areasOf, buildGraph, draw, layoutDots, pick, seat, strandsOf } from './graph'
-import { brief, changePages, drawChanges, wrap, drawLook, drawUsed, lookPages, usedPages } from './tables'
+import { LIMIT, ZOOM, areasOf, buildGraph, draw, layoutDots, pick, seat, strandsOf } from './graph'
+import { brief, changePages, drawChanges, wrap, drawLook, drawStrip, drawUsed, lookPages, usedPages } from './tables'
 import { addUse, ago, askOf, commitsOf, fixRequest, freshness, searchHits, changedPaths, gitItems, layout, noteOf, notesInCommand, parseLint, rows, unsorted } from './notes'
 
 const LAY = layout('/home/u/lab', 'MYCO_DIR=myco-notes\n# NOTES_DIR=x\nTOOLS_DIR="myco-notes/tools"\n')
@@ -185,7 +185,7 @@ test('the colony reads links and areas, and draws', () => {
 
   // A narrow short pane has the counts level with the card, to its right.
   const level = draw(graph, { ...scene, width: 376, height: 352 })
-  const panels = [...level.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="[\d.]+" height="[\d.]+" rx="10"/g)]
+  const panels = [...level.matchAll(/<path d="M([\d.]+) ([\d.]+)[^"]*" fill="[^"]+" opacity="\.1" data-card=""/g)]
   expect(panels.length).toBe(2)
   expect(panels[0]![2]).toBe(panels[1]![2])
   expect(Number(panels[1]![1]) > Number(panels[0]![1])).toBe(true)
@@ -239,7 +239,7 @@ test('tables page by height and name a split group again', () => {
   for (const page of pages) expect(drawLook(page, 400).height <= 202).toBe(true)
 
   const entry = { name: 'plans/<a>', color: '#fff', pill: 'read', isEdited: false, ask: 'why & when', why: '' }
-  expect(usedPages([entry, entry, entry], 105).length).toBe(2)
+  expect(usedPages([entry, entry, entry], 151).length).toBe(2)
   expect(drawUsed([entry, entry], 400).source.split('YOU ASKED').length).toBe(2)
   expect(brief('→ tools/a.py, → modes/b.md')).toBe('→ a.py +1')
   expect(drawUsed([entry], 400).source).toContain('why &amp; when')
@@ -329,4 +329,22 @@ test('first run asks for the folder, then the map, and remembers both', async ($
   expect(kept['map:/home/u/lab']).toBe('https://x.lan/map/index.html')
   expect(await ui.find({ type: 'Link' })).toBeDefined()
   await ui.unmount()
+})
+
+test('the sponge fits the size cap, rests when still and draws back after a turn', () => {
+  const texts: Record<string, string> = {}
+  for (let i = 0; i < 200; i++) texts[`n/${i}.md`] = `---\narea: A${i % 8}\n---\nsee ${(i * 7) % 200}.md and ${(i + 1) % 200}.md`
+  const graph = buildGraph(texts)
+  const scene = { used: [{ path: 'n/1.md', use: 'read' as const, count: 1, at: 0 }], trail: ['n/1.md'], isRunning: true, isStill: false, width: 480, height: 700, now: 10_000, label: (p: string) => p, title: 'lab', notes: 200, checkedAt: '', toLookAt: 0, ask: '' }
+  for (const [width, height] of [[480, 700], [900, 1600], [1400, 2400]] as const) {
+    expect(draw(graph, { ...scene, width, height }).length <= LIMIT).toBe(true)
+  }
+  expect(draw(graph, { ...scene, isStill: true }).includes('<animate')).toBe(false)
+  const rest = { ...scene, isRunning: false }
+  expect(draw(graph, { ...rest, endedAt: 9_500 })).toContain('fill="freeze"')
+  expect(draw(graph, { ...rest, endedAt: 1_000 }).includes('fill="freeze"')).toBe(false)
+  const entry = { name: 'a', color: '#ffffff', pill: 'read', isEdited: false, ask: 'q', why: '' }
+  expect(drawUsed([entry], 400, true).source.includes('<animate')).toBe(false)
+  expect(drawUsed([entry], 400).source).toContain('<animate')
+  expect(drawStrip(400).source.length <= LIMIT).toBe(true)
 })
