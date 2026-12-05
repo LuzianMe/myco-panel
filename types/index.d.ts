@@ -26,6 +26,10 @@ declare module 'claude-code' {
       mapAsked: Shaped<boolean>
       isEditingMap: Shaped<boolean>
       setupError: Shaped<string>
+      /** Notes the crab was sent to, oldest first, and when each was used. */
+      crab: Shaped<{ to: string; at: number }[]>
+      /** Bumped when the crab's walk has ended, to draw it at rest. */
+      crabSettled: Shaped<number>
     }
   }
 }

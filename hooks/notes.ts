@@ -135,7 +135,10 @@ export function unsorted(text: string): string[] {
 
 /** The first line the person typed, without the harness's tagged blocks. */
 export function askOf(text: string): string {
-  const typed = text.replace(/<([a-z_-]+)\b[^>]*>[\s\S]*?<\/\1>/g, ' ').replace(/\[Image[^\]]*\]/g, ' ')
+  // Pasted text is the request when nothing was typed around it: keep what is inside its tags.
+  const unwrapped = text.replace(/<\/?pasted_content\b[^>]*>/g, '\n')
+  // Other tags (reminders, attachments) are not what was asked; a closing tag may repeat attributes.
+  const typed = unwrapped.replace(/<([a-z_-]+)\b[^>]*>[\s\S]*?<\/\1\b[^>]*>/g, ' ').replace(/\[Image[^\]]*\]/g, ' ')
   const first = typed.split('\n').map(line => line.trim()).find(Boolean) ?? ''
   const line = first.replace(/\s+/g, ' ')
   return line.length > 160 ? `${line.slice(0, 159)}…` : line

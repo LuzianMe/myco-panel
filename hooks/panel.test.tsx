@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { LIMIT, ZOOM, areasOf, buildGraph, draw, layoutDots, pick, seat, strandsOf, walk } from './graph'
+import { LIMIT, ZOOM, areasOf, buildGraph, draw, layoutDots, pick, seat, strandsOf, legsOf, route, settleAt, tipsOf } from './graph'
+import { shade } from './pixel'
 import { brief, changePages, drawChanges, wrap, drawLook, drawStrip, drawUsed, lookPages, usedPages } from './tables'
 import { addUse, ago, askOf, commitsOf, fixRequest, freshness, searchHits, changedPaths, gitItems, layout, noteOf, notesInCommand, parseLint, rows, unsorted } from './notes'
 
@@ -177,6 +178,25 @@ test('the colony reads links and areas, and draws', () => {
   expect(draw(graph, scene)).toContain('>Editing · Net')
   expect(draw(graph, scene)).toContain('note 2 of this turn')
   expect(draw(graph, { ...scene, isRunning: false })).toContain('Last edited')
+  // The tooltip layer keeps only text with a tooltip, invisible, and stays the same while the clock moves.
+  const long = { ...scene, width: 300, ask: 'a request far too long to fit on one line of the card, so it is cut short' }
+  // Before any note is used, the crab waits in the middle in Claude orange; after, in its note's colors.
+  const orangeCap = `stroke="${shade('#d97757', 0.28)}"`
+  expect(draw(graph, { ...scene, used: [] })).toContain(orangeCap)
+  expect(draw(graph, { ...scene, steps: [{ to: 'n/b.md', at: 1000 }] }).includes(orangeCap)).toBe(false)
+  // While Claude works the crab stays put and bobs; a walk planned for after the turn is one path,
+  // with a crab in each note's colors taking over as it sets off.
+  const busy = draw(graph, { ...scene, steps: [{ to: 'n/a.md', at: -5000 }] })
+  expect(busy.includes('<animateMotion values=')).toBe(false)
+  expect(busy).toContain('values="0 0;0 ')
+  const walked = draw(graph, { ...scene, isRunning: false, steps: [{ to: 'n/a.md', at: 1000 }, { to: 'n/b.md', at: 3500 }] })
+  expect(walked).toContain('<animateMotion values=')
+  expect(walked).toContain('calcMode="discrete" values="1;0"')
+  const layer = tipsOf(draw(graph, long))
+  expect(layer).toContain('<title>“a request far too long')
+  expect(layer).toContain('fill-opacity="0"')
+  expect(layer.includes('<animate')).toBe(false)
+  expect(tipsOf(draw(graph, { ...long, now: 7000 }))).toBe(layer)
   // Whatever the pane's shape, the drawing is exactly that size and nothing is written below it.
   for (const [width, height] of [[860, 368], [860, 820], [432, 300], [300, 160]] as const) {
     const svg = draw(graph, { ...scene, width, height })
@@ -227,6 +247,8 @@ test('warnings are one short row per note', () => {
 
 test('a use keeps why it happened', () => {
   expect(askOf('<system-reminder>x\n</system-reminder>\n\n  how are   backups done?\nmore')).toBe('how are backups done?')
+  expect(askOf('<pasted_content id="2ce4">\nThis is a read-only test.\nmore\n</pasted_content id="2ce4">')).toBe('This is a read-only test.')
+  expect(askOf('<note id="1">hidden</note id="1">\nwhat runs on ct104?')).toBe('what runs on ct104?')
   let list = addUse([], 'a.md', 'shell', 1, { ask: 'one', doing: 'List backups' })
   list = addUse(list, 'a.md', 'read', 2, { ask: 'one' })
   expect(list[0]?.why).toEqual({ ask: 'one', doing: 'List backups' })
@@ -353,24 +375,33 @@ test('the sponge fits the size cap, rests when still and draws back after a turn
   expect(drawStrip(400).source.length <= LIMIT).toBe(true)
 })
 
-test('the crab walks to each used note in turn, queued when reads come fast', () => {
-  const places = new Map([[0, { x: 0, y: 0 }], [1, { x: 140, y: 0 }], [2, { x: 140, y: 70 }]])
-  const index: Record<string, number> = { a: 0, b: 1, c: 2 }
-  const foot = (i: number) => places.get(i)!
-  const used = [
-    { path: 'c', use: 'read' as const, count: 1, at: 10_200 },
-    { path: 'b', use: 'read' as const, count: 1, at: 10_000 },
-    { path: 'a', use: 'read' as const, count: 1, at: 5_000 },
+test('the crab walks to each note in turn, queued when reads come fast, and never jumps', () => {
+  const spots: Record<string, { x: number; y: number }> = { a: { x: 0, y: 0 }, b: { x: 140, y: 0 }, c: { x: 140, y: 70 } }
+  const steps = [
+    { to: 'a', at: 5_000 },
+    { to: 'b', at: 10_000 },
+    { to: 'c', at: 10_200 },
   ]
-  const legs = walk(used, path => index[path]!, places, foot, 10_500)
-  // A hold where the first step starts, then a to b (2s), then b to c queued after it.
-  expect(legs.length).toBe(3)
-  expect(legs[1]!.to).toEqual({ x: 140, y: 0 })
-  expect(legs[1]!.begin).toBe(-0.5)
-  expect(legs[2]!.begin).toBe(1.5)
-  // Long after, the crab stands on the last note.
-  const rest = walk(used, path => index[path]!, places, foot, 60_000)
-  expect(rest[rest.length - 1]!.to).toEqual({ x: 140, y: 70 })
-  expect(rest.length).toBe(2)
-  expect(walk(used.slice(0, 1), path => index[path]!, places, foot, 10_500)).toEqual([])
+  const legs = legsOf(steps, path => spots[path])
+  // a to b takes 1.6s (the most a step takes); b to c waits for it, then takes 1s.
+  expect(legs.map(leg => [leg.start, leg.end])).toEqual([[10_000, 11_600], [11_600, 12_600]])
+  // Halfway to b, then the two corners still to come.
+  expect(route(legs, 11_000)).toEqual([
+    { t: 0, p: { x: 87.5, y: 0 } },
+    { t: 600, p: { x: 140, y: 0 } },
+    { t: 1_600, p: { x: 140, y: 70 } },
+  ])
+  // Long after, it stands on the last note: nothing left to move.
+  expect(route(legs, 60_000)).toEqual([{ t: 0, p: { x: 140, y: 70 } }])
+  // Before its first walk, it waits where that walk starts.
+  expect(route(legs, 9_000)[0]!.p).toEqual({ x: 0, y: 0 })
+  // A later step does not change the walks planned before it.
+  const more = legsOf([...steps, { to: 'a', at: 12_500 }], path => spots[path])
+  expect(more.slice(0, 2)).toEqual(legs)
+  expect(more[2]!.start).toBe(12_600)
+  // A redraw after this time finds every walk over, however far apart the notes are.
+  expect(settleAt(steps)).toBeGreaterThanOrEqual(legs[legs.length - 1]!.end)
+  expect(settleAt([])).toBe(-Infinity)
+  // Notes not on the map are skipped.
+  expect(legsOf([{ to: 'a', at: 1 }, { to: 'x', at: 2 }], path => spots[path])).toEqual([])
 })

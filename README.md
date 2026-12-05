@@ -52,8 +52,9 @@ To update: `/plugin marketplace update myco-panel`, then update the plugin from 
 ## The look
 A pixel sponge, the fruiting body of the mycelium, frames the map and, thinner, each list. At rest a pore glints and a
 spore drifts now and then. While Claude works, buds and small mushrooms come up around the map and spores go to the note
-in use; they draw back when the turn ends. A small Claude crab in a mushroom cap, in the colors of the note in use, walks
-from note to note in the order they are used, a step behind when reads come fast. `motion: still` stops all of it. A very small pane leaves the frame out. Text cut short with … shows in full when
+in use; they draw back when the turn ends. A small Claude crab in a mushroom cap starts in the middle of the map, Claude
+orange. While Claude works it stays put and bobs; when the turn ends it walks to that turn's notes in the order they
+were first used, taking on each note's colors, and waits on the last one. `motion: still` stops all of it. A very small pane leaves the frame out. Text cut short with … shows in full when
 the pointer rests on it (desktop app).
 
 ## Commands and options

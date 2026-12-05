@@ -195,6 +195,8 @@ export type Scene = {
   endedAt?: number
   /** What the person asked in this turn, "" when not known. */
   ask: string
+  /** Where the crab has been sent, oldest first: kept by the caller, only ever added to. */
+  steps?: Step[]
   fresh?: { text: string; isStale: boolean }
   /** The latest commits, newest first, with their age. */
   changes?: { subject: string; age: string }[]
@@ -213,7 +215,20 @@ export const tip = (full: string | undefined, shown: string): string =>
   full !== undefined && full !== shown ? `<title>${esc(full)}</title>` : ''
 /** A line of text; given the `full` text it was cut from, hovering it shows that. */
 export const words = (x: number, y: number, text: string, size: number, fill: string, extra = '', full?: string): string =>
-  `<text x="${n(x)}" y="${n(y)}" font-size="${size}" fill="${fill}" ${extra}>${tip(full, text)}${esc(text)}</text>`
+  `<text x="${n(x)}" y="${n(y)}" font-size="${size}" fill="${fill}" ${extra}${tip(full, text) ? ' data-tip=""' : ''}>${tip(full, text)}${esc(text)}</text>`
+
+/**
+ * The tooltips of a map drawing alone, each over its text and invisible: drawn on top of the map in an
+ * interactive frame. The map itself stays an image, since a frame flashes each time its drawing changes,
+ * and this changes only when the text does.
+ */
+export function tipsOf(svg: string): string {
+  const head = svg.slice(0, svg.indexOf('>') + 1)
+  const hits = (svg.match(/<(text|rect)\b[^>]*data-tip=""[^>]*>[\s\S]*?<\/\1>/g) ?? []).map(one =>
+    one.replace(/ fill="[^"]*"/, ' fill="#000"').replace(/ stroke="[^"]*"/, '').replace(/^<(text|rect)\b/, '<$1 fill-opacity="0"'),
+  )
+  return `${head}${hits.join('')}</svg>`
+}
 type Box = { x: number; y: number; w: number; h: number }
 
 export type Strand = { area: string; from: Dot; via: Dot; to: Dot; depth: number; isTip: boolean }
@@ -451,31 +466,61 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
     if (one?.use === 'edited') out += halo(p.x, p.y, r + 4, color)
   }
 
-  // The crab walks from note to note in the order they were used, a little behind when reads come fast.
-  const color = active >= 0 ? arcOf(graph.notes[active]!).color : undefined
-  if (color && places.has(active)) {
+  // The crab waits in the middle, Claude orange, until a turn has used notes; when the turn ends it walks
+  // to them in order. While Claude works it stays put and bobs: a loop looks the same however often the
+  // app shows a drawing again, where a walk would restart.
+  {
     const foot = (i: number): Dot => ({ x: at(i).x, y: at(i).y + 10 * grain })
-    const look = shade(color, 0.15)
+    const middle = { x: cx, y: cy + 10 * grain }
+    const spot = (path: string): Dot | undefined => {
+      if (path === '') return middle
+      const k = indexOf(path)
+      return places.has(k) ? foot(k) : undefined
+    }
     const blink = isStill ? undefined : loop(4.5, 1.3)
-    const legs = isStill ? [] : walk(used, indexOf, places, foot, now)
-    if (legs.length === 0) {
-      const p = foot(active)
-      out += crab(p.x, p.y, 2.1 * grain, look, blink)
+    const legs = legsOf([{ to: '', at: -Infinity }, ...(scene.steps ?? [])], spot)
+    // In its area's color once it has set off for a note.
+    const going = legs.filter(leg => leg.start <= now).pop()
+    const note = going ? graph.notes[indexOf(going.path)] : undefined
+    const look = isStill ? (active >= 0 ? shade(arcOf(graph.notes[active]!).color, 0.15) : CLAUDE) : note ? shade(arcOf(note).color, 0.15) : CLAUDE
+    const still = isStill ? (active >= 0 && places.has(active) ? foot(active) : middle) : undefined
+    const way = still ? [{ t: 0, p: still }] : legs.length ? route(legs, now) : [{ t: 0, p: middle }]
+    const colorOf = (path: string) => {
+      const k = indexOf(path)
+      return k >= 0 ? shade(arcOf(graph.notes[k]!).color, 0.15) : CLAUDE
+    }
+    if (way.length === 1) {
+      const p = way[0]!.p
+      const bob =
+        scene.isRunning && !isStill
+          ? `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;0 ${n(-1.2 * grain)}" ${loop(1.2)}/>`
+          : ''
+      out += `<g transform="translate(${n(p.x)} ${n(p.y)})"><g>${bob}${crab(0, 0, 2.1 * grain, look, blink)}</g></g>`
     } else {
-      // Drawn at the origin and carried by its legs: a later leg wins once it starts.
-      const moves = legs
-        .map(
-          leg =>
-            `<animateMotion path="M${n(leg.from.x)} ${n(leg.from.y)}L${n(leg.to.x)} ${n(leg.to.y)}" begin="${n(leg.begin)}s" dur="${n(leg.dur)}s" fill="freeze"/>`,
-        )
-        .join('')
+      // One path from where the crab is now through the steps still to come, so nothing jumps.
+      const total = way[way.length - 1]!.t
+      const values = way.map(one => `${n(one.p.x)},${n(one.p.y)}`).join(';')
+      const times = way.map(one => (one.t / total).toFixed(4)).join(';')
       const bobs = legs
-        .map(
-          leg =>
-            `<animateTransform attributeName="transform" type="translate" values="0 0;0 ${n(-1.6 * grain)};0 0" begin="${n(leg.begin)}s" dur=".28s" repeatDur="${n(leg.dur)}s"/>`,
-        )
+        .filter(leg => leg.end > now)
+        .map(leg => {
+          const from = Math.max(leg.start, now)
+          return `<animateTransform attributeName="transform" type="translate" values="0 0;0 ${n(-1.6 * grain)};0 0" begin="${n((from - now) / 1000)}s" dur=".28s" repeatDur="${n((leg.end - from) / 1000)}s"/>`
+        })
         .join('')
-      out += `<g>${moves}<g>${bobs}${crab(0, 0, 2.1 * grain, look, blink)}</g></g>`
+      // A crab in each note's colors, each shown from when it sets off for that note.
+      const turns = [{ t: 0, look }, ...legs.filter(leg => leg.start > now).map(leg => ({ t: leg.start - now, look: colorOf(leg.path) }))]
+      const crabs = turns
+        .map((one, k) => {
+          const next = turns[k + 1]
+          if (turns.length === 1) return crab(0, 0, 2.1 * grain, one.look, blink)
+          const show = k === 0 ? `values="1;0" keyTimes="0;${(next!.t / total).toFixed(4)}"` : next
+            ? `values="0;1;0" keyTimes="0;${(one.t / total).toFixed(4)};${(next.t / total).toFixed(4)}"`
+            : `values="0;1" keyTimes="0;${(one.t / total).toFixed(4)}"`
+          return `<g opacity="${k === 0 ? 1 : 0}"><animate attributeName="opacity" calcMode="discrete" ${show} dur="${n(total / 1000)}s" fill="freeze"/>${crab(0, 0, 2.1 * grain, one.look, blink)}</g>`
+        })
+        .join('')
+      out += `<g><animateMotion values="${values}" keyTimes="${times}" dur="${n(total / 1000)}s" fill="freeze"/><g>${bobs}${crabs}</g></g>`
     }
   }
 
@@ -503,36 +548,63 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
 
 /** How fast the crab walks, in drawing units a second, and the shortest and longest a step takes. */
 const PACE = 70
-const STEP = [0.7, 2.2] as const
+/** The crab's color while it waits in the middle. */
+const CLAUDE = '#d97757'
+const STEP = [0.8, 1.6] as const
 
-type Leg = { from: Dot; to: Dot; begin: number; dur: number }
+/** A note the crab was sent to, and when that note was used. */
+export type Step = { to: string; at: number }
+/** One walk between two notes, in clock milliseconds. */
+export type Leg = { from: Dot; to: Dot; start: number; end: number; path: string }
 
 /**
- * The crab's steps between the latest used notes, oldest first, each starting when its note was used
- * or when the step before ended, whichever is later; `begin` is in seconds from `now` (negative: started already).
- * Steps long finished are dropped, keeping the last so the crab stays on its note.
+ * The crab's walks: each starts when its note was used, or when the walk before ends if that is later,
+ * so fast reads queue up. Built from a log that only grows, so a walk once planned never changes.
  */
-export function walk(used: Used[], indexOf: (path: string) => number, places: Map<number, Dot>, foot: (i: number) => Dot, now: number): Leg[] {
-  const seen = used
-    .slice(0, 6)
-    .filter(one => one.at !== undefined && places.has(indexOf(one.path)))
-    .sort((a, b) => a.at! - b.at!)
+export function legsOf(steps: Step[], spot: (path: string) => Dot | undefined): Leg[] {
   const legs: Leg[] = []
+  let here: Dot | undefined
   let free = -Infinity
-  for (let k = 1; k < seen.length; k++) {
-    const from = foot(indexOf(seen[k - 1]!.path))
-    const to = foot(indexOf(seen[k]!.path))
-    const dur = Math.min(STEP[1], Math.max(STEP[0], Math.hypot(to.x - from.x, to.y - from.y) / PACE))
-    const start = Math.max(seen[k]!.at!, free)
-    free = start + dur * 1000
-    legs.push({ from, to, begin: (start - now) / 1000, dur })
+  for (const step of steps) {
+    const to = spot(step.to)
+    if (!to) continue
+    if (here && (here.x !== to.x || here.y !== to.y)) {
+      const dur = Math.min(STEP[1], Math.max(STEP[0], Math.hypot(to.x - here.x, to.y - here.y) / PACE)) * 1000
+      const start = Math.max(step.at, free)
+      legs.push({ from: here, to, start, end: start + dur, path: step.to })
+      free = start + dur
+    }
+    here = to
   }
-  const live = legs.filter(leg => leg.begin + leg.dur > 0)
-  const last = legs.filter(leg => leg.begin + leg.dur <= 0).pop()
-  const kept = last ? [last, ...live] : live
-  // Before its first step begins, the crab waits where that step starts.
-  const first = kept[0]
-  return first ? [{ from: first.from, to: first.from, begin: -1, dur: 0.01 }, ...kept] : []
+  return legs
+}
+
+/** A time by which every walk in `steps` has surely ended, whatever the distances: when to draw the crab at rest. */
+export function settleAt(steps: Step[]): number {
+  let free = -Infinity
+  for (const step of steps) free = Math.max(step.at, free) + STEP[1] * 1000
+  return free
+}
+
+/** Where the crab is at `now`, then each corner of its walks still to come, `t` in milliseconds from now. */
+export function route(legs: Leg[], now: number): { t: number; p: Dot }[] {
+  const begun = legs.filter(leg => leg.start <= now).pop()
+  let p: Dot
+  if (!begun) p = legs[0]!.from
+  else if (now >= begun.end) p = begun.to
+  else {
+    const f = (now - begun.start) / (begun.end - begun.start)
+    p = { x: begun.from.x + (begun.to.x - begun.from.x) * f, y: begun.from.y + (begun.to.y - begun.from.y) * f }
+  }
+  const way = [{ t: 0, p }]
+  for (const leg of legs) {
+    if (leg.end <= now) continue
+    const last = way[way.length - 1]!
+    // A walk that starts where and when the last one ended adds no corner.
+    if (leg.start > now && leg.start - now > last.t) way.push({ t: leg.start - now, p: leg.from })
+    way.push({ t: leg.end - now, p: leg.to })
+  }
+  return way
 }
 
 const colorIn = (graph: Graph, path: string | undefined): string => {
@@ -668,7 +740,8 @@ function drawAt(graph: Graph, scene: Scene, coarse: number): string {
   // The name in pixel letters, shorter when the pane is narrow.
   const name = cut(scene.title, Math.max(6, Math.floor(W / 30)))
   const titled = canSpell(name)
-    ? `<g>${tip(scene.title, name)}${spell(2, 17, name, 1.8, CREAM)}</g>`
+    ? spell(2, 17, name, 1.8, CREAM) +
+      (tip(scene.title, name) ? `<rect x="2" y="4" width="${n(spellWidth(name, 1.8))}" height="14" fill="none" data-tip="">${tip(scene.title, name)}</rect>` : '')
     : words(2, 16, name, 15, INK, 'font-weight="700"', scene.title)
   out += titled
   // Beside the count: whether the notes are saved. A narrow pane keeps that alone.

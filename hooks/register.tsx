@@ -24,7 +24,7 @@ import {
   unsorted,
   type Layout,
 } from './notes'
-import { areasOf, buildGraph, draw, PALETTE } from './graph'
+import { areasOf, buildGraph, draw, PALETTE, settleAt, tipsOf, type Step } from './graph'
 import { changePages, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
 const PANE = 'myco-panel'
@@ -50,12 +50,22 @@ const endedAtom = atom({ plugin: 'myco-panel', key: 'endedAt' } as const, 0, { s
 const viewAtom = atom({ plugin: 'myco-panel', key: 'view' } as const, 'map' as 'map' | 'used' | 'look' | 'changes' | 'links', {
   shape: 'view-3',
 })
+// Where the crab has been sent, oldest first; it walks them in turn. Only ever added to.
+const crabAtom = atom({ plugin: 'myco-panel', key: 'crab' } as const, [] as Step[], { shape: 'crab-1' })
+const settledAtom = atom({ plugin: 'myco-panel', key: 'crabSettled' } as const, 0, { shape: 'settled-1' })
 const pageAtom = atom({ plugin: 'myco-panel', key: 'page' } as const, 0, { shape: 'page-1' })
 
 /** A desktop pane's cell, in CSS pixels, as measured on a screenshot: only the drawing's shape depends on it. */
 const ROW_PX = 20
 const COLUMN_PX = 8
 let lastSize = 'not drawn yet'
+/** How many of a turn's notes the crab walks to, and how long after the turn it sets off (the refresh lands first). */
+const WALK_MOST = 8
+const WALK_WAIT_MS = 1500
+// The drawing kept while the crab walks, and the walk it shows.
+let held: { until: number; shape: string; source: string } | undefined
+// The redraw already asked for when the crab's walk ends.
+let settling = 0
 /** The map address given at install, used while a repository has none saved of its own. */
 let installMap = ''
 
@@ -187,6 +197,7 @@ async function adopt($: EngineInterface, root: string): Promise<void> {
   if ((await read($, rootAtom)) !== root) {
     await update($, rootAtom, () => root)
     await update($, usedAtom, () => [])
+    await update($, crabAtom, () => [])
     await update($, trailAtom, () => [])
     await update($, statusAtom, () => null)
     await update($, graphAtom, () => null)
@@ -356,6 +367,19 @@ export const register: Register = (on, options) => {
       const at = await $.clock.now()
       await update($, endedAtom, () => at)
       await update($, runningAtom, () => false)
+      // The crab stayed put while Claude worked; now it walks the turn's notes in the order first used.
+      // Walking while the map is redrawn on every tool call made it jump and repeat itself.
+      const trail = await read($, trailAtom)
+      await update($, crabAtom, list => {
+        const out = [...list]
+        for (const to of trail.slice(-WALK_MOST)) if (out[out.length - 1]?.to !== to) out.push({ to, at: at + WALK_WAIT_MS })
+        return out.slice(-20)
+      })
+      // The app restarts the map's animation whenever the pane changes, so the refresh waits until
+      // the crab has stopped: run during the walk, its results pulled the crab back to its start.
+      const rest = isStill ? -Infinity : settleAt(await read($, crabAtom))
+      $.clock.after(Math.max(0, rest - at) + 200, () => void refresh($))
+      return next(e)
     }
     $.clock.after(0, () => void refresh($))
     return next(e)
@@ -481,11 +505,24 @@ export const register: Register = (on, options) => {
       // Rows left for the drawing once the lines above it have theirs.
       // Never taller than the pane, so nothing needs scrolling: the tabs take two rows, a problem line one more.
       const height = Math.max(160, (rows - (status?.problem ? 3 : 2)) * ROW_PX - 8)
-      colony = (
-        <Svg
-          width={width}
-          height={height}
-          source={draw(graph, {
+      const steps = await read($, crabAtom)
+      await read($, settledAtom)
+      // Once the walk has ended, one more drawing with the crab at rest: if the app shows a drawing
+      // again, its walk plays again, and a drawing at rest has none.
+      const rest = settleAt(steps)
+      if (!isStill && rest > now && rest !== settling) {
+        settling = rest
+        $.clock.after(rest - now + 150, () => void update($, settledAtom, k => k + 1))
+      }
+      // While the crab walks, the same drawing stays: each new one restarts the walk from a moment
+      // ago and the crab steps back. What changed meanwhile shows when it stops.
+      const shape = `${width}x${height} ${isRunning}`
+      const isWalking = !isStill && rest > now
+      const map =
+        isWalking && held?.until === rest && held.shape === shape
+          ? held.source
+          : draw(graph, {
+            steps,
             used,
             trail,
             isRunning,
@@ -502,10 +539,21 @@ export const register: Register = (on, options) => {
             checkedAt: status?.checkedAt ?? '',
             toLookAt: status?.items.length,
             ask,
-          })}
-          alt={`Note network: ${graph.notes.length} current notes, ${used.length} used`}
-          isInteractive
-        />
+          })
+      held = isWalking ? { until: rest, shape, source: map } : undefined
+      colony = (
+        <Box position="relative">
+          {/* An image: it changes on every redraw, and a frame would flash each time. */}
+          <Svg
+            width={width}
+            height={height}
+            source={map}
+            alt={`Note network: ${graph.notes.length} current notes, ${used.length} used`}
+          />
+          <Box position="absolute" top={0} left={0}>
+            <Svg width={width} height={height} source={tipsOf(map)} alt="" isInteractive />
+          </Box>
+        </Box>
       )
     }
     const colorOf = (path: string) => {
