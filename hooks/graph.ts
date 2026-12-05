@@ -1,7 +1,7 @@
 // Pure: reads links and areas out of note texts, picks what to draw, draws the SVG.
 import type { Graph, GraphNote, Used } from '../types'
 import {
-  CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, mushroom, paint, rooted, settling, shade, spell,
+  CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, paint, rooted, settling, shade, spell,
   spellWidth, sponge, trace, type Bits,
 } from './pixel'
 
@@ -208,8 +208,12 @@ export const SOFT = '#8d94a8'
 const THREAD = '#7fae8a'
 
 export const cut = (text: string, most: number): string => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
-export const words = (x: number, y: number, text: string, size: number, fill: string, extra = ''): string =>
-  `<text x="${n(x)}" y="${n(y)}" font-size="${size}" fill="${fill}" ${extra}>${esc(text)}</text>`
+/** A hover tooltip with the whole text, for a drawing shown with `isInteractive`. */
+export const tip = (full: string | undefined, shown: string): string =>
+  full !== undefined && full !== shown ? `<title>${esc(full)}</title>` : ''
+/** A line of text; given the `full` text it was cut from, hovering it shows that. */
+export const words = (x: number, y: number, text: string, size: number, fill: string, extra = '', full?: string): string =>
+  `<text x="${n(x)}" y="${n(y)}" font-size="${size}" fill="${fill}" ${extra}>${tip(full, text)}${esc(text)}</text>`
 type Box = { x: number; y: number; w: number; h: number }
 
 export type Strand = { area: string; from: Dot; via: Dot; to: Dot; depth: number; isTip: boolean }
@@ -442,7 +446,7 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
     const r = sizeOf(i)
     const warmth = one?.at === undefined ? 0 : Math.max(0, 1 - (now - one.at) / GLOW_MS)
     if (warmth > 0) out += cluster(p.x, p.y, r + 5, color, 0.1 + 0.22 * warmth)
-    // The note in use is a mushroom of its area; the others are clusters.
+    // The note in use is a fungi crab of its area; the others are clusters.
     if (i !== active) out += cluster(p.x, p.y, r, color, one ? 1 : 0.65, i)
     if (one?.use === 'edited') out += halo(p.x, p.y, r + 4, color)
   }
@@ -452,7 +456,7 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
     const color = arcOf(graph.notes[active]!).color
     const r = sizeOf(active) + 9
     out += halo(p.x, p.y, r + 1, shade(color, 0.45))
-    out += mushroom(p.x, p.y + 10 * grain, 2.7 * grain, 'small', shade(color, 0.15))
+    out += crab(p.x, p.y + 10 * grain, 2.1 * grain, shade(color, 0.15), isStill ? undefined : loop(4.5, 1.3))
     if (scene.isRunning && !isStill) {
       const timing = loop(2.4)
       for (let k = 1; k <= 3; k++) {
@@ -461,7 +465,7 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
     }
   }
 
-  // Names for the latest used notes, where they do not run into each other. There is no hover.
+  // Names for the latest used notes, where they do not run into each other; hovering one shows it whole.
   if (named) {
     const taken: (Dot & { half: number })[] = []
     for (const one of used.slice(0, 5)) {
@@ -469,11 +473,12 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
       if (!places.has(i)) continue
       const p = at(i)
       const y = p.y - sizeOf(i) - 7
-      const name = cut((label(one.path).split('/').pop() ?? '').replace(/\.md$/, ''), 24)
+      const whole = (label(one.path).split('/').pop() ?? '').replace(/\.md$/, '')
+      const name = cut(whole, 24)
       const half = name.length * 3.2
       if (taken.some(t => Math.abs(t.x - p.x) < t.half + half + 4 && Math.abs(t.y - y) < 12)) continue
       taken.push({ x: p.x, y, half })
-      out += words(p.x, y, name, 11, i === active ? INK : '#c3c9da', 'text-anchor="middle" stroke="#111420" stroke-width="3" stroke-linejoin="round" paint-order="stroke"')
+      out += words(p.x, y, name, 11, i === active ? INK : '#c3c9da', 'text-anchor="middle" stroke="#111420" stroke-width="3" stroke-linejoin="round" paint-order="stroke"', whole)
     }
   }
   if (!rim) return out
@@ -503,14 +508,15 @@ function story(graph: Graph, scene: Scene, box: Box): string {
   const why = latest?.why?.doing || note?.summary || ''
   const asked = latest?.why?.ask || scene.ask
   const lines = [asked ? `“${asked}”` : '', why].filter(Boolean)
+  const top = [kicker, meta].filter(Boolean).join(' · ')
   let out =
     card(box.x, box.y, box.w, box.h) +
     `<path d="M${box.x + 8} ${box.y + 12}h4v${box.h - 24}h-4z" fill="${color}"/>` +
-    words(box.x + 20, box.y + 17, cut([kicker, meta].filter(Boolean).join(' · '), most), 11, SOFT) +
-    words(box.x + 20, box.y + 36, cut(name, Math.floor((box.w - 28) / 9)), 15.5, INK, 'font-weight="700"')
+    words(box.x + 20, box.y + 17, cut(top, most), 11, SOFT, '', top) +
+    words(box.x + 20, box.y + 36, cut(name, Math.floor((box.w - 28) / 9)), 15.5, INK, 'font-weight="700"', name)
   lines.forEach((line, k) => {
     const y = box.y + 53 + k * 15
-    if (y <= box.y + box.h - 7) out += words(box.x + 20, y, cut(line, most), 11, k === 0 && asked ? '#b9c0d4' : SOFT)
+    if (y <= box.y + box.h - 7) out += words(box.x + 20, y, cut(line, most), 11, k === 0 && asked ? '#b9c0d4' : SOFT, '', line)
   })
   return out
 }
@@ -526,7 +532,7 @@ function recent(graph: Graph, scene: Scene, box: Box, count: number): string {
       return (
         `<g opacity="${fade[k] ?? 0.3}">` +
         cluster(box.x + 10, y - 3.5, 4.2, colorIn(graph, one.path)) +
-        words(box.x + 20, y, cut(stem(scene, one.path), room), 12, INK) +
+        words(box.x + 20, y, cut(stem(scene, one.path), room), 12, INK, '', stem(scene, one.path)) +
         words(box.x + box.w - 4, y, one.use === 'shell' ? 'shell' : one.use, 10.5, one.use === 'edited' ? '#ffb454' : SOFT, 'text-anchor="end"') +
         '</g>'
       )
@@ -584,7 +590,7 @@ function changed(scene: Scene, box: Box): string {
       .slice(0, 3)
       .map(
         (one, k) =>
-          words(box.x + 8, box.y + 29 + k * 17, cut(one.subject, room), 11, '#c3c9da') +
+          words(box.x + 8, box.y + 29 + k * 17, cut(one.subject, room), 11, '#c3c9da', '', one.subject) +
           words(box.x + box.w - 4, box.y + 29 + k * 17, one.age, 10.5, SOFT, 'text-anchor="end"'),
       )
       .join('')
@@ -612,7 +618,9 @@ function drawAt(graph: Graph, scene: Scene, coarse: number): string {
   const count = scene.notes === undefined ? 'checking…' : `${scene.notes} notes`
   // The name in pixel letters, shorter when the pane is narrow.
   const name = cut(scene.title, Math.max(6, Math.floor(W / 30)))
-  const titled = canSpell(name) ? spell(2, 17, name, 1.8, CREAM) : words(2, 16, name, 15, INK, 'font-weight="700"')
+  const titled = canSpell(name)
+    ? `<g>${tip(scene.title, name)}${spell(2, 17, name, 1.8, CREAM)}</g>`
+    : words(2, 16, name, 15, INK, 'font-weight="700"', scene.title)
   out += titled
   // Beside the count: whether the notes are saved. A narrow pane keeps that alone.
   const saved = scene.fresh

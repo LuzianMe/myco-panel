@@ -504,6 +504,7 @@ export const register: Register = (on, options) => {
             ask,
           })}
           alt={`Note network: ${graph.notes.length} current notes, ${used.length} used`}
+          isInteractive
         />
       )
     }
@@ -558,6 +559,7 @@ export const register: Register = (on, options) => {
           height={sheet.height}
           source={sheet.source}
           alt={shownChanges.map(one => `${one.age} ${one.subject}`).join('; ')}
+          isInteractive
         />
       )
     }
@@ -577,6 +579,7 @@ export const register: Register = (on, options) => {
               ? shownUsed.map(one => `${one.name} (${one.pill}) ${one.ask}`).join('; ')
               : shownLook.map(one => `${one.name} ${one.detail}`).join('; ')
           }
+          isInteractive
         />
       )
     }

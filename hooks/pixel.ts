@@ -199,6 +199,48 @@ export function mushroom(x: number, y: number, u: number, kind: Shroom, cap: str
   return `<g transform="translate(${r1(x)} ${r1(y)}) rotate(${turn})">${paint(all, colors, -(half + 1) * u, -(art.length + 1) * u, u)}</g>`
 }
 
+// A little Claude crab wearing a spotted mushroom cap: c cap, w spot, g gills, b body, e eye, l leg.
+const CRAB = [
+  '....ccccc....',
+  '..ccwcccccc..',
+  '.cccccccwccc.',
+  '.cwccccccccc.',
+  '..ggggggggg..',
+  '..bbbbbbbbb..',
+  'bbbebbbbbebbb',
+  'bbbebbbbbebbb',
+  '..bbbbbbbbb..',
+  '..l.l...l.l..',
+  '..l.l...l.l..',
+]
+
+/**
+ * The fungi crab standing on `x, y` (the middle of its feet), `u` units a pixel,
+ * in the colors of `body`. With `blink` (an animation's timing) its eyes close now and then.
+ */
+export function crab(x: number, y: number, u: number, body: string, blink?: string): string {
+  const half = CRAB[0]!.length / 2
+  const codes: Record<string, number> = { c: 1, w: 2, g: 3, b: 4, e: 5, l: 6 }
+  const colors = [GROUND, shade(body, 0.28), CREAM, shade(body, -0.35), body, GROUND, shade(body, -0.18)]
+  const ground: Bits = new Map()
+  const bits: Bits = new Map()
+  const lids: Bits = new Map()
+  CRAB.forEach((row, j) =>
+    [...row].forEach((ch, i) => {
+      if (ch === '.') return
+      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) set(ground, i + dx, j + dy, 0)
+      set(bits, i + 1, j + 1, codes[ch]!)
+      if (ch === 'e') set(lids, i + 1, j + 1, 4)
+    }),
+  )
+  const all = new Map([...ground, ...bits])
+  const [left, top] = [-(half + 1) * u, -(CRAB.length + 1) * u]
+  const closed = blink
+    ? `<g opacity="0">${paint(lids, colors, left, top, u)}<animate attributeName="opacity" calcMode="discrete" values="0;0;0;0;0;0;0;0;0;1" ${blink}/></g>`
+    : ''
+  return `<g transform="translate(${r1(x)} ${r1(y)})">${paint(all, colors, left, top, u)}${closed}</g>`
+}
+
 /**
  * A mushroom grown out of the sponge: no outline, the stem running into a mound
  * with the sponge's own pores. `x, y` is the middle of its foot; the mound

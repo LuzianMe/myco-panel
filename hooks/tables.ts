@@ -1,5 +1,5 @@
 // Pure: the "Used" and "To look at" pages as drawn tables. One SVG unit is one pane pixel.
-import { INK, LIMIT, SOFT, cut, esc, heading, n, words } from './graph'
+import { INK, LIMIT, SOFT, cut, esc, heading, n, tip, words } from './graph'
 import { COLORS, type Row } from './notes'
 import { LIGHT, card, cluster, idle, rooted, sponge, spellWidth, steps } from './pixel'
 
@@ -61,14 +61,14 @@ function title(x: number, y: number, path: string, px: number, size: number): st
   // The name matters more than the folder.
   if (folder.length + name.length > most) folder = name.length >= most - 2 ? '' : cut(folder, most - name.length)
   name = cut(name, most - folder.length)
-  return `<text x="${n(x)}" y="${n(y)}" font-size="${size}"><tspan fill="${SOFT}">${esc(folder)}</tspan><tspan fill="${INK}" font-weight="700">${esc(name)}</tspan></text>`
+  return `<text x="${n(x)}" y="${n(y)}" font-size="${size}">${tip(path, folder + name)}<tspan fill="${SOFT}">${esc(folder)}</tspan><tspan fill="${INK}" font-weight="700">${esc(name)}</tspan></text>`
 }
 
 /** A tinted label ending at `right`; gives back its width. */
-function pill(right: number, y: number, text: string, color: string): { out: string; w: number } {
+function pill(right: number, y: number, text: string, color: string, full?: string): { out: string; w: number } {
   const w = Math.round(text.length * 6.8 + 16)
   return {
-    out: box(right - w, y, w, 18, color, 0.2) + words(right - w / 2, y + 12.5, text, 10.5, color, 'text-anchor="middle" font-weight="700"'),
+    out: box(right - w, y, w, 18, color, 0.2) + words(right - w / 2, y + 12.5, text, 10.5, color, 'text-anchor="middle" font-weight="700"', full),
     w,
   }
 }
@@ -119,7 +119,8 @@ export function drawLook(rows: Row[], whole: number, isStill = false): Sheet {
     if (row.kind === 'head') {
       out += box(0, y + 3, width, 24, color, 0.2)
       out += box(0, y + 3, 4, 24, color, 1, 2)
-      out += heading(14, y + 19.5, cut(row.name.toUpperCase(), Math.floor((width - 60) / 8)), 1.25, color)
+      const named = cut(row.name.toUpperCase(), Math.floor((width - 60) / 8))
+      out += `<g>${tip(row.name.toUpperCase(), named)}${heading(14, y + 19.5, named, 1.25, color)}</g>`
       out += words(width - 10, y + 20, row.detail, 13, color, 'text-anchor="end" font-weight="800"')
       stripe = false
       y += GROUP
@@ -131,7 +132,7 @@ export function drawLook(rows: Row[], whole: number, isStill = false): Sheet {
     const detail = brief(row.detail)
     let taken = 0
     if (detail) {
-      const mark = pill(width - 6, y + 4.5, cut(detail, fit(width * 0.46, 11)), color)
+      const mark = pill(width - 6, y + 4.5, cut(detail, fit(width * 0.46, 11)), color, row.detail)
       out += mark.out
       taken = mark.w
     }
@@ -173,7 +174,7 @@ export function drawUsed(entries: Entry[], whole: number, isStill = false): Shee
     // One heading for a run of notes, so the question is not repeated on every card.
     if (i === 0 || entries[i - 1]!.ask !== entry.ask) {
       out += heading(2, y + 10, 'YOU ASKED', 1.2, '#e8df7a')
-      out += words(2, y + 24, entry.ask ? `“${cut(entry.ask, fit(width - 16, 11.5))}”` : 'not recorded', 11.5, entry.ask ? INK : SOFT)
+      out += words(2, y + 24, entry.ask ? `“${cut(entry.ask, fit(width - 16, 11.5))}”` : 'not recorded', 11.5, entry.ask ? INK : SOFT, '', entry.ask ? `“${entry.ask}”` : undefined)
       y += ASK
     }
     const h = cardHeight(entry)
@@ -182,7 +183,7 @@ export function drawUsed(entries: Entry[], whole: number, isStill = false): Shee
     const mark = pill(width - 7, y + 6, entry.pill, entry.isEdited ? '#ffb454' : entry.color)
     out += mark.out
     out += title(23, y + 20, entry.name, width - mark.w - 38, 13)
-    if (entry.why) out += words(23, y + 36, cut(entry.why, fit(width - 32, 11)), 11, SOFT)
+    if (entry.why) out += words(23, y + 36, cut(entry.why, fit(width - 32, 11)), 11, SOFT, '', entry.why)
     y += h + 5
   })
   return sheet(whole, Math.max(1, y), out, isStill)
@@ -230,8 +231,11 @@ export function drawChanges(changes: Change[], whole: number, isStill = false): 
     if (i % 2) out += box(0, y, width, h, SOFT, 0.07)
     out += box(0, y + 5, 4, h - 10, '#a6ec6c', 0.75, 2)
     out += words(46, y + 17.5, change.age, 11, '#a6ec6c', 'text-anchor="end" font-weight="700"')
-    wrap(change.subject, subjectRoom(whole)).forEach((line, k) => {
-      out += words(58, y + 17.5 + k * 15, line, 12, INK)
+    const lines = wrap(change.subject, subjectRoom(whole))
+    // Cut short on its second line: hovering either line shows the whole subject.
+    const full = lines.join(' ') === change.subject ? undefined : change.subject
+    lines.forEach((line, k) => {
+      out += words(58, y + 17.5 + k * 15, line, 12, INK, '', full)
     })
     y += h
   })
