@@ -455,7 +455,6 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
     const p = at(active)
     const color = arcOf(graph.notes[active]!).color
     const r = sizeOf(active) + 9
-    out += halo(p.x, p.y, r + 1, shade(color, 0.45))
     out += crab(p.x, p.y + 10 * grain, 2.1 * grain, shade(color, 0.15), isStill ? undefined : loop(4.5, 1.3))
     if (scene.isRunning && !isStill) {
       const timing = loop(2.4)
@@ -472,7 +471,8 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
       const i = indexOf(one.path)
       if (!places.has(i)) continue
       const p = at(i)
-      const y = p.y - sizeOf(i) - 7
+      // The crab stands above the note in use, so its name goes below.
+      const y = i === active ? p.y + sizeOf(i) + 15 : p.y - sizeOf(i) - 7
       const whole = (label(one.path).split('/').pop() ?? '').replace(/\.md$/, '')
       const name = cut(whole, 24)
       const half = name.length * 3.2
