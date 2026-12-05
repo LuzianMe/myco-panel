@@ -446,21 +446,36 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
     const r = sizeOf(i)
     const warmth = one?.at === undefined ? 0 : Math.max(0, 1 - (now - one.at) / GLOW_MS)
     if (warmth > 0) out += cluster(p.x, p.y, r + 5, color, 0.1 + 0.22 * warmth)
-    // The note in use is a fungi crab of its area; the others are clusters.
-    if (i !== active) out += cluster(p.x, p.y, r, color, one ? 1 : 0.65, i)
+    // The fungi crab stands on the note in use.
+    out += cluster(p.x, p.y, r, color, one ? 1 : 0.65, i)
     if (one?.use === 'edited') out += halo(p.x, p.y, r + 4, color)
   }
 
-  if (active >= 0 && places.has(active)) {
-    const p = at(active)
-    const color = arcOf(graph.notes[active]!).color
-    const r = sizeOf(active) + 9
-    out += crab(p.x, p.y + 10 * grain, 2.1 * grain, shade(color, 0.15), isStill ? undefined : loop(4.5, 1.3))
-    if (scene.isRunning && !isStill) {
-      const timing = loop(2.4)
-      for (let k = 1; k <= 3; k++) {
-        out += `<g opacity="0">${halo(p.x, p.y, r + k * 5, color)}<animate attributeName="opacity" calcMode="discrete" values="${['0;.9;0;0;0', '0;0;.6;0;0', '0;0;0;.35;0'][k - 1]}" ${timing}/></g>`
-      }
+  // The crab walks from note to note in the order they were used, a little behind when reads come fast.
+  const color = active >= 0 ? arcOf(graph.notes[active]!).color : undefined
+  if (color && places.has(active)) {
+    const foot = (i: number): Dot => ({ x: at(i).x, y: at(i).y + 10 * grain })
+    const look = shade(color, 0.15)
+    const blink = isStill ? undefined : loop(4.5, 1.3)
+    const legs = isStill ? [] : walk(used, indexOf, places, foot, now)
+    if (legs.length === 0) {
+      const p = foot(active)
+      out += crab(p.x, p.y, 2.1 * grain, look, blink)
+    } else {
+      // Drawn at the origin and carried by its legs: a later leg wins once it starts.
+      const moves = legs
+        .map(
+          leg =>
+            `<animateMotion path="M${n(leg.from.x)} ${n(leg.from.y)}L${n(leg.to.x)} ${n(leg.to.y)}" begin="${n(leg.begin)}s" dur="${n(leg.dur)}s" fill="freeze"/>`,
+        )
+        .join('')
+      const bobs = legs
+        .map(
+          leg =>
+            `<animateTransform attributeName="transform" type="translate" values="0 0;0 ${n(-1.6 * grain)};0 0" begin="${n(leg.begin)}s" dur=".28s" repeatDur="${n(leg.dur)}s"/>`,
+        )
+        .join('')
+      out += `<g>${moves}<g>${bobs}${crab(0, 0, 2.1 * grain, look, blink)}</g></g>`
     }
   }
 
@@ -484,6 +499,40 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
   if (!rim) return out
   const frame = framed(scene, area, active >= 0 && places.has(active) ? at(active) : undefined, loop, coarse)
   return frame.back + out + frame.front
+}
+
+/** How fast the crab walks, in drawing units a second, and the shortest and longest a step takes. */
+const PACE = 70
+const STEP = [0.7, 2.2] as const
+
+type Leg = { from: Dot; to: Dot; begin: number; dur: number }
+
+/**
+ * The crab's steps between the latest used notes, oldest first, each starting when its note was used
+ * or when the step before ended, whichever is later; `begin` is in seconds from `now` (negative: started already).
+ * Steps long finished are dropped, keeping the last so the crab stays on its note.
+ */
+export function walk(used: Used[], indexOf: (path: string) => number, places: Map<number, Dot>, foot: (i: number) => Dot, now: number): Leg[] {
+  const seen = used
+    .slice(0, 6)
+    .filter(one => one.at !== undefined && places.has(indexOf(one.path)))
+    .sort((a, b) => a.at! - b.at!)
+  const legs: Leg[] = []
+  let free = -Infinity
+  for (let k = 1; k < seen.length; k++) {
+    const from = foot(indexOf(seen[k - 1]!.path))
+    const to = foot(indexOf(seen[k]!.path))
+    const dur = Math.min(STEP[1], Math.max(STEP[0], Math.hypot(to.x - from.x, to.y - from.y) / PACE))
+    const start = Math.max(seen[k]!.at!, free)
+    free = start + dur * 1000
+    legs.push({ from, to, begin: (start - now) / 1000, dur })
+  }
+  const live = legs.filter(leg => leg.begin + leg.dur > 0)
+  const last = legs.filter(leg => leg.begin + leg.dur <= 0).pop()
+  const kept = last ? [last, ...live] : live
+  // Before its first step begins, the crab waits where that step starts.
+  const first = kept[0]
+  return first ? [{ from: first.from, to: first.from, begin: -1, dur: 0.01 }, ...kept] : []
 }
 
 const colorIn = (graph: Graph, path: string | undefined): string => {

@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { LIMIT, ZOOM, areasOf, buildGraph, draw, layoutDots, pick, seat, strandsOf } from './graph'
+import { LIMIT, ZOOM, areasOf, buildGraph, draw, layoutDots, pick, seat, strandsOf, walk } from './graph'
 import { brief, changePages, drawChanges, wrap, drawLook, drawStrip, drawUsed, lookPages, usedPages } from './tables'
 import { addUse, ago, askOf, commitsOf, fixRequest, freshness, searchHits, changedPaths, gitItems, layout, noteOf, notesInCommand, parseLint, rows, unsorted } from './notes'
 
@@ -351,4 +351,26 @@ test('the sponge fits the size cap, rests when still and draws back after a turn
   expect(drawUsed([entry], 400, true).source.includes('<animate')).toBe(false)
   expect(drawUsed([entry], 400).source).toContain('<animate')
   expect(drawStrip(400).source.length <= LIMIT).toBe(true)
+})
+
+test('the crab walks to each used note in turn, queued when reads come fast', () => {
+  const places = new Map([[0, { x: 0, y: 0 }], [1, { x: 140, y: 0 }], [2, { x: 140, y: 70 }]])
+  const index: Record<string, number> = { a: 0, b: 1, c: 2 }
+  const foot = (i: number) => places.get(i)!
+  const used = [
+    { path: 'c', use: 'read' as const, count: 1, at: 10_200 },
+    { path: 'b', use: 'read' as const, count: 1, at: 10_000 },
+    { path: 'a', use: 'read' as const, count: 1, at: 5_000 },
+  ]
+  const legs = walk(used, path => index[path]!, places, foot, 10_500)
+  // A hold where the first step starts, then a to b (2s), then b to c queued after it.
+  expect(legs.length).toBe(3)
+  expect(legs[1]!.to).toEqual({ x: 140, y: 0 })
+  expect(legs[1]!.begin).toBe(-0.5)
+  expect(legs[2]!.begin).toBe(1.5)
+  // Long after, the crab stands on the last note.
+  const rest = walk(used, path => index[path]!, places, foot, 60_000)
+  expect(rest[rest.length - 1]!.to).toEqual({ x: 140, y: 70 })
+  expect(rest.length).toBe(2)
+  expect(walk(used.slice(0, 1), path => index[path]!, places, foot, 10_500)).toEqual([])
 })
