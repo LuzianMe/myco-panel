@@ -30,6 +30,8 @@ declare module 'claude-code' {
       crab: Shaped<{ to: string; at: number }[]>
       /** Bumped when the crab's walk has ended, to draw it at rest. */
       crabSettled: Shaped<number>
+      /** Bumped a few times a second while the crab walks on a terminal, which plays no animation. */
+      crabTick: Shaped<number>
     }
   }
 }

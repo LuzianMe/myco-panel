@@ -54,8 +54,19 @@ A pixel sponge, the fruiting body of the mycelium, frames the map and, thinner, 
 spore drifts now and then. While Claude works, buds and small mushrooms come up around the map and spores go to the note
 in use; they draw back when the turn ends. A small Claude crab in a mushroom cap starts in the middle of the map, Claude
 orange. While Claude works it stays put and bobs; when the turn ends it walks to that turn's notes in the order they
-were first used, taking on each note's colors, and waits on the last one. `motion: still` stops all of it. A very small pane leaves the frame out. Text cut short with … shows in full when
-the pointer rests on it (desktop app).
+were first used, and waits on the last one. Each note it lands on paints one part of it in that note's color (the cap's
+spots, the speckles on its body, the gills, the legs, then the cap) while its body stays orange: it soaks up what it read.
+`motion: still` stops all of it. A very small pane leaves the frame out. Text cut short with … shows in full when the
+pointer rests on it (desktop app).
+
+### In the terminal
+The panel works in the Claude Code CLI too (`claude` in a shell). The Map tab draws the same map in half-block
+characters, two pixels to a cell, about square, with a mini crab that walks and soaks up colors the same way, and lists
+the notes of the turn in order under it. The other tabs show as text. Your terminal needs 24-bit color (`$COLORTERM` is
+`truecolor`). If one row of the frame looks shifted by a cell, the terminal is drawing a symbol of Claude Code's (such as
+`◆`) two cells wide: set its ambiguous-width characters to narrow, or use a font such as DejaVu Sans Mono.
+
+<img src="assets/terminal.png" width="420" alt="The panel in a terminal: the map in half-block pixels with the mini crab, and the notes of the turn listed in order under it">
 
 ## Commands and options
 | Command | Does |

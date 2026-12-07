@@ -24,6 +24,7 @@ import {
   unsorted,
   type Layout,
 } from './notes'
+import { cells } from './cells'
 import { areasOf, buildGraph, draw, PALETTE, settleAt, tipsOf, type Step } from './graph'
 import { changePages, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
@@ -52,6 +53,7 @@ const viewAtom = atom({ plugin: 'myco-panel', key: 'view' } as const, 'map' as '
 })
 // Where the crab has been sent, oldest first; it walks them in turn. Only ever added to.
 const crabAtom = atom({ plugin: 'myco-panel', key: 'crab' } as const, [] as Step[], { shape: 'crab-1' })
+const tickAtom = atom({ plugin: 'myco-panel', key: 'crabTick' } as const, 0, { shape: 'tick-1' })
 const settledAtom = atom({ plugin: 'myco-panel', key: 'crabSettled' } as const, 0, { shape: 'settled-1' })
 const pageAtom = atom({ plugin: 'myco-panel', key: 'page' } as const, 0, { shape: 'page-1' })
 
@@ -64,6 +66,9 @@ const WALK_MOST = 8
 const WALK_WAIT_MS = 1500
 // The drawing kept while the crab walks, and the walk it shows.
 let held: { until: number; shape: string; source: string } | undefined
+// A terminal moves the crab itself: one redraw asked for at a time, this often.
+const TICK_MS = 140
+let ticking = false
 // The redraw already asked for when the crab's walk ends.
 let settling = 0
 /** The map address given at install, used while a repository has none saved of its own. */
@@ -267,6 +272,12 @@ async function record(
     await update($, trailAtom, list => (list.includes(rel) ? list : [...list, rel]))
     await update($, usedAtom, list => addUse(list, rel, use, at, { ask, doing }))
   }
+}
+
+const colorOfNote = (graph: Graph, path: string): string => {
+  const area = graph.notes.find(note => note.path === path)?.area
+  const areas = areasOf(graph)
+  return (areas.find(one => one.name === area) ?? areas.find(one => one.name === 'other'))?.color ?? PALETTE[0]!
 }
 
 export const register: Register = (on, options) => {
@@ -494,6 +505,15 @@ export const register: Register = (on, options) => {
     const columns = e.props.bodyColumns
     // Five tabs fit one row of a narrow pane only with short names.
     const isNarrow = columns < 64
+    // The tab names, shorter when the pane is narrow. A terminal draws a button as "[ name ]": there the counts
+    // go when even short names do not fit one row, and past that the tabs wrap whole onto a second row.
+    const looking = status?.items.length ?? 0
+    const fullNames = { map: 'Map', used: `Used ${used.length}`, look: `${isNarrow ? 'Look' : 'To look at'} ${looking}`, changes: isNarrow ? 'Log' : 'Changes', links: 'Tools' }
+    const cellsFor = (names: Record<string, string>) => Object.values(names).reduce((sum, one) => sum + one.length + 5, 0) + 2
+    const bareNames = { ...fullNames, used: 'Used', look: 'Look', changes: 'Log' }
+    const isTerminal = e.surface === 'terminal'
+    const tabNames = isTerminal && cellsFor(fullNames) > columns ? bareNames : fullNames
+    const tabRows = isTerminal && cellsFor(tabNames) > columns ? 2 : 1
     lastSize = `${columns} columns, ${rows} rows, ${e.props.placement}, on ${e.surface}`
 
     // A little less than the pane, so nothing is cut at the right edge.
@@ -553,6 +573,63 @@ export const register: Register = (on, options) => {
           <Box position="absolute" top={0} left={0}>
             <Svg width={width} height={height} source={tipsOf(map)} alt="" isInteractive />
           </Box>
+        </Box>
+      )
+    }
+    // The terminal draws no Svg: the same map in half-block characters, two pixels to a cell.
+    if (view === 'map' && e.surface === 'terminal' && graph && graph.notes.length > 0) {
+      const steps = await read($, crabAtom)
+      await read($, tickAtom)
+      // A terminal plays no animation: while the crab walks, the panel moves it a few times a second.
+      if (!isStill && settleAt(steps) > now && !ticking) {
+        ticking = true
+        $.clock.after(TICK_MS, () => {
+          ticking = false
+          void update($, tickAtom, k => k + 1)
+        })
+      }
+      // Rows for the map and the list under it: the tabs and the gap under them, the line above the map, and a
+      // row or two the pane keeps at the bottom.
+      const room = Math.max(6, rows - tabRows - 1 - 1 - 2 - (status?.problem ? 1 : 0))
+      // About square: a cell is two pixels tall and one wide, so a little over twice as many columns as rows.
+      const mapRows = Math.max(4, Math.min(room - 2, Math.round((columns - 3) / 2.3)))
+      const mapCols = Math.max(12, Math.min(columns - 3, Math.round(mapRows * 2.3)))
+      // Under the map, the notes of this turn (or the last) in the order first used, the latest at the bottom.
+      const listRows = room - mapRows
+      const turnNotes = trail.length ? trail : used.slice(0, listRows).map(one => one.path).reverse()
+      const shown = turnNotes.slice(-Math.max(1, listRows - (turnNotes.length > listRows ? 1 : 0)))
+      const earlier = turnNotes.length - shown.length
+      const useOf = (path: string) => used.find(one => one.path === path)?.use ?? 'read'
+      colony = (
+        <Box flexDirection="column">
+          <Text dimColor wrap="truncate-end">
+            {status ? `${name} · ${status.notes} notes` : name}
+            {ask ? ` · “${ask}”` : ''}
+          </Text>
+          {cells(graph, { used, steps, now, isStill, cols: mapCols, rows: mapRows }).map(row => (
+            <Text wrap="truncate-end">
+              {row.map(run => (
+                <Text color={run.color} backgroundColor={run.backgroundColor}>
+                  {run.text}
+                </Text>
+              ))}
+            </Text>
+          ))}
+          {turnNotes.length === 0 ? <Text dimColor>No note used yet.</Text> : null}
+          {earlier > 0 ? <Text dimColor>  … {earlier} earlier</Text> : null}
+          {shown.map((path, k) => {
+            const isLast = k === shown.length - 1
+            return (
+              <Text wrap="truncate-end">
+                <Text dimColor>{String(earlier + k + 1).padStart(2)} </Text>
+                <Text color={colorOfNote(graph, path)}>● </Text>
+                <Text bold={isLast} dimColor={!isLast}>
+                  {shortName(lay, path).split('/').pop()!.replace(/\.md$/, '')}
+                </Text>
+                <Text dimColor>  {useOf(path)}{isLast ? (isRunning ? ' · now' : ' · last') : ''}</Text>
+              </Text>
+            )
+          })}
         </Box>
       )
     }
@@ -666,12 +743,12 @@ export const register: Register = (on, options) => {
 
     return (
       <Box flexDirection="column">
-        <Box gap={1} marginBottom={1}>
-          {tab('map', 'Map')}
-          {tab('used', `Used ${used.length}`)}
-          {tab('look', `${isNarrow ? 'Look' : 'To look at'} ${toLookAt}`)}
-          {tab('changes', isNarrow ? 'Log' : 'Changes')}
-          {tab('links', 'Tools')}
+        <Box gap={1} marginBottom={1} flexWrap="wrap">
+          {tab('map', tabNames.map)}
+          {tab('used', tabNames.used)}
+          {tab('look', tabNames.look)}
+          {tab('changes', tabNames.changes)}
+          {tab('links', tabNames.links)}
           <Button key="refresh" plain dimColor label="↻" onPress={() => refresh($)} />
         </Box>
         {status?.problem ? <Text color="warning">{status.problem}</Text> : null}

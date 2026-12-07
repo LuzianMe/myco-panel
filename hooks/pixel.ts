@@ -199,29 +199,60 @@ export function mushroom(x: number, y: number, u: number, kind: Shroom, cap: str
   return `<g transform="translate(${r1(x)} ${r1(y)}) rotate(${turn})">${paint(all, colors, -(half + 1) * u, -(art.length + 1) * u, u)}</g>`
 }
 
-// A little Claude crab wearing a spotted mushroom cap: c cap, w spot, g gills, b body, e eye, l leg.
+// A little Claude crab wearing a spotted mushroom cap: c cap, w spot, g gills, b body, x speckle, e eye, l leg.
 const CRAB = [
   '....ccccc....',
   '..ccwcccccc..',
   '.cccccccwccc.',
   '.cwccccccccc.',
   '..ggggggggg..',
-  '..bbbbbbbbb..',
+  '..bbxbbbxbb..',
   'bbbebbbbbebbb',
   'bbbebbbbbebbb',
-  '..bbbbbbbbb..',
+  '..bbbbxbbbb..',
   '..l.l...l.l..',
   '..l.l...l.l..',
 ]
 
+/** The crab's colors, part by part. */
+export type Palette = { cap: string; spot: string; gill: string; body: string; speck: string; leg: string }
+
+/** Claude orange all over, as the crab starts. */
+export const CLAUDE = '#d97757'
+export const startPalette = (body: string = CLAUDE): Palette => ({
+  cap: shade(body, 0.28),
+  spot: CREAM,
+  gill: shade(body, -0.35),
+  body,
+  speck: body,
+  leg: shade(body, -0.18),
+})
+
+/** The parts a note's color takes over, in turn: the small ones first, the cap last. The body stays Claude's. */
+const SOAKS: ((color: string) => Partial<Palette>)[] = [
+  color => ({ spot: shade(color, 0.2) }),
+  color => ({ speck: color }),
+  color => ({ gill: shade(color, -0.25) }),
+  color => ({ leg: shade(color, -0.1) }),
+  color => ({ cap: shade(color, 0.05) }),
+]
+
+/** The crab after landing on notes of these colors, oldest first: each landing takes over the next part. */
+export function soaked(colors: string[]): Palette {
+  let palette = startPalette()
+  colors.forEach((color, k) => (palette = { ...palette, ...SOAKS[k % SOAKS.length]!(color) }))
+  return palette
+}
+
 /**
- * The fungi crab standing on `x, y` (the middle of its feet), `u` units a pixel,
- * in the colors of `body`. With `blink` (an animation's timing) its eyes close now and then.
+ * The fungi crab standing on `x, y` (the middle of its feet), `u` units a pixel, in `look`'s colors
+ * (a color alone: the crab in that color). With `blink` (an animation's timing) its eyes close now and then.
  */
-export function crab(x: number, y: number, u: number, body: string, blink?: string): string {
+export function crab(x: number, y: number, u: number, look: string | Palette, blink?: string): string {
+  const p = typeof look === 'string' ? startPalette(look) : look
   const half = CRAB[0]!.length / 2
-  const codes: Record<string, number> = { c: 1, w: 2, g: 3, b: 4, e: 5, l: 6 }
-  const colors = [GROUND, shade(body, 0.28), CREAM, shade(body, -0.35), body, GROUND, shade(body, -0.18)]
+  const codes: Record<string, number> = { c: 1, w: 2, g: 3, b: 4, e: 5, l: 6, x: 7 }
+  const colors = [GROUND, p.cap, p.spot, p.gill, p.body, GROUND, p.leg, p.speck]
   const ground: Bits = new Map()
   const bits: Bits = new Map()
   const lids: Bits = new Map()

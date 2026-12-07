@@ -1,7 +1,7 @@
 // Pure: reads links and areas out of note texts, picks what to draw, draws the SVG.
 import type { Graph, GraphNote, Used } from '../types'
 import {
-  CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, paint, rooted, settling, shade, spell,
+  CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, rooted, settling, shade, spell,
   spellWidth, sponge, trace, type Bits,
 } from './pixel'
 
@@ -92,7 +92,7 @@ export const esc = (text: string): string =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 export const n = (value: number): string => (Math.round(value * 10) / 10).toString()
 
-type Dot = { x: number; y: number }
+export type Dot = { x: number; y: number }
 
 /** A fixed wobble per name, so a note sits in the same place on every drawing. */
 function jitter(text: string): number {
@@ -103,7 +103,7 @@ function jitter(text: string): number {
 
 type Arc = { from: number; to: number; color: string; name: string }
 
-function arcsOf(graph: Graph): Map<string, Arc> {
+export function arcsOf(graph: Graph): Map<string, Arc> {
   const areas = areasOf(graph)
   // By square root: a big folder of little-linked notes must not push every hub to one side.
   const total = areas.reduce((sum, area) => sum + Math.sqrt(area.count), 0) || 1
@@ -467,7 +467,7 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
   }
 
   // The crab waits in the middle, Claude orange, until a turn has used notes; when the turn ends it walks
-  // to them in order. While Claude works it stays put and bobs: a loop looks the same however often the
+  // to them in order, taking on a little of each note's color as it lands. While Claude works it stays put and bobs: a loop looks the same however often the
   // app shows a drawing again, where a walk would restart.
   {
     const foot = (i: number): Dot => ({ x: at(i).x, y: at(i).y + 10 * grain })
@@ -479,16 +479,12 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
     }
     const blink = isStill ? undefined : loop(4.5, 1.3)
     const legs = legsOf([{ to: '', at: -Infinity }, ...(scene.steps ?? [])], spot)
-    // In its area's color once it has set off for a note.
-    const going = legs.filter(leg => leg.start <= now).pop()
-    const note = going ? graph.notes[indexOf(going.path)] : undefined
-    const look = isStill ? (active >= 0 ? shade(arcOf(graph.notes[active]!).color, 0.15) : CLAUDE) : note ? shade(arcOf(note).color, 0.15) : CLAUDE
+    // Each note it lands on paints one part of it in that note's area color: it soaks up what it read.
+    const colorOf = (path: string) => arcOf(graph.notes[indexOf(path)]!).color
+    const lookAt = (t: number) => soaked(legs.filter(leg => leg.end <= t).map(leg => colorOf(leg.path)))
+    const look = lookAt(now)
     const still = isStill ? (active >= 0 && places.has(active) ? foot(active) : middle) : undefined
     const way = still ? [{ t: 0, p: still }] : legs.length ? route(legs, now) : [{ t: 0, p: middle }]
-    const colorOf = (path: string) => {
-      const k = indexOf(path)
-      return k >= 0 ? shade(arcOf(graph.notes[k]!).color, 0.15) : CLAUDE
-    }
     if (way.length === 1) {
       const p = way[0]!.p
       const bob =
@@ -508,8 +504,8 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
           return `<animateTransform attributeName="transform" type="translate" values="0 0;0 ${n(-1.6 * grain)};0 0" begin="${n((from - now) / 1000)}s" dur=".28s" repeatDur="${n((leg.end - from) / 1000)}s"/>`
         })
         .join('')
-      // A crab in each note's colors, each shown from when it sets off for that note.
-      const turns = [{ t: 0, look }, ...legs.filter(leg => leg.start > now).map(leg => ({ t: leg.start - now, look: colorOf(leg.path) }))]
+      // A crab for each landing still to come, each shown from when it lands, in the colors it has soaked up by then.
+      const turns = [{ t: 0, look }, ...legs.filter(leg => leg.end > now).map(leg => ({ t: leg.end - now, look: lookAt(leg.end) }))]
       const crabs = turns
         .map((one, k) => {
           const next = turns[k + 1]
@@ -548,8 +544,6 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
 
 /** How fast the crab walks, in drawing units a second, and the shortest and longest a step takes. */
 const PACE = 70
-/** The crab's color while it waits in the middle. */
-const CLAUDE = '#d97757'
 const STEP = [0.8, 1.6] as const
 
 /** A note the crab was sent to, and when that note was used. */

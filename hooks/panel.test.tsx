@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { LIMIT, ZOOM, areasOf, buildGraph, draw, layoutDots, pick, seat, strandsOf, legsOf, route, settleAt, tipsOf } from './graph'
-import { shade } from './pixel'
+import { shade, soaked } from './pixel'
+import { cells } from './cells'
 import { brief, changePages, drawChanges, wrap, drawLook, drawStrip, drawUsed, lookPages, usedPages } from './tables'
 import { addUse, ago, askOf, commitsOf, fixRequest, freshness, searchHits, changedPaths, gitItems, layout, noteOf, notesInCommand, parseLint, rows, unsorted } from './notes'
 
@@ -146,6 +147,8 @@ test('the pane shows used notes and what needs attention', async ($, on) => {
       expect(filled.at(-1)).toContain('/home/u/lab')
     }
     await ui.press({ key: 'map' })
+    // The terminal's map lists the notes of the turn under it.
+    if (surface === 'terminal') expect(await ui.find({ type: 'Text', text: /network/ })).toBeDefined()
     await ui.unmount()
   }
 })
@@ -183,7 +186,16 @@ test('the colony reads links and areas, and draws', () => {
   // Before any note is used, the crab waits in the middle in Claude orange; after, in its note's colors.
   const orangeCap = `stroke="${shade('#d97757', 0.28)}"`
   expect(draw(graph, { ...scene, used: [] })).toContain(orangeCap)
-  expect(draw(graph, { ...scene, steps: [{ to: 'n/b.md', at: 1000 }] }).includes(orangeCap)).toBe(false)
+  expect(soaked([]).cap).toBe(shade('#d97757', 0.28))
+  // Five landings take over spots, speckles, gills, legs and cap; the sixth starts again at the spots.
+  const six = soaked(['#111111', '#222222', '#333333', '#444444', '#555555', '#666666'])
+  expect(six.speck).toBe('#222222')
+  expect(six.spot).toBe(shade('#666666', 0.2))
+  expect(six.body).toBe('#d97757')
+  // Landing on a note paints its spots in that note's color; the cap stays orange until later landings.
+  const landed = draw(graph, { ...scene, steps: [{ to: 'n/b.md', at: -9000 }] })
+  expect(landed).toContain(orangeCap)
+  expect(landed).toContain(`stroke="${shade(areasOf(graph)[0]!.color, 0.2)}"`)
   // While Claude works the crab stays put and bobs; a walk planned for after the turn is one path,
   // with a crab in each note's colors taking over as it sets off.
   const busy = draw(graph, { ...scene, steps: [{ to: 'n/a.md', at: -5000 }] })
@@ -404,4 +416,24 @@ test('the crab walks to each note in turn, queued when reads come fast, and neve
   expect(settleAt([])).toBe(-Infinity)
   // Notes not on the map are skipped.
   expect(legsOf([{ to: 'a', at: 1 }, { to: 'x', at: 2 }], path => spots[path])).toEqual([])
+})
+
+test('the terminal map is half-block cells with the sponge, the notes and the mini crab', () => {
+  const graph = buildGraph({
+    'n/a.md': '---\narea: Net\n---\nsee [[b]] and [[c]]',
+    'n/b.md': '---\narea: Net\n---\nback to [[a]]',
+    'n/c.md': '---\narea: Home\n---\nno links',
+  })
+  const scene = { used: [{ path: 'n/b.md', use: 'read' as const, count: 1, at: 1000 }], steps: [], now: 2000, isStill: false, cols: 40, rows: 12 }
+  const rows = cells(graph, scene)
+  expect(rows.length).toBe(12)
+  // Every row is exactly as wide as asked.
+  for (const row of rows) expect(row.map(run => [...run.text].length).reduce((a, b) => a + b, 0)).toBe(40)
+  const all = rows.flat()
+  // The sponge's coral, and the crab waiting in the middle in Claude orange.
+  expect(all.some(run => run.color === '#d97757' || run.backgroundColor === '#d97757')).toBe(true)
+  // Once it has walked to b, its spots take b's area color.
+  const walked = cells(graph, { ...scene, steps: [{ to: 'n/b.md', at: -9000 }] }).flat()
+  const spot = shade(areasOf(graph).find(area => area.name === 'Net')!.color, 0.2)
+  expect(walked.some(run => run.color === spot || run.backgroundColor === spot)).toBe(true)
 })
