@@ -1,2 +1,4 @@
 .claude-plugin/types/
 tsconfig.json
+tools/screens/node_modules/
+tools/screens/package-lock.json

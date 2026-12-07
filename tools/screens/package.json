@@ -1,0 +1,8 @@
+{
+  "name": "myco-panel-screens",
+  "private": true,
+  "description": "Draws the README images with the panel's own drawing code. Not part of the mod.",
+  "type": "module",
+  "scripts": { "screens": "tsx screens.mts" },
+  "devDependencies": { "@resvg/resvg-js": "^2", "tsx": "^4" }
+}
