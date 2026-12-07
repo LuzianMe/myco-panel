@@ -2,7 +2,7 @@
 //   screens.png   the desktop panel: the map, the map in a short pane, Used and To look at
 //   terminal.png  the panel in a terminal: tabs, the half-block map with the mini crab, the turn's notes
 //   single.png    the desktop map alone, at twice the size (for the Myco Notes README)
-//   wide.png      the map in a wide pane, with the big crab at the right
+//   wide.png      the map in a wide pane: the map, the notes, the changes and the big crab
 // Run from this folder: npm install, then  npx tsx screens.mts [out folder]   (default: ../../assets)
 // Animations are not drawn: each image is the first frame. Fonts: DejaVu Sans and DejaVu Sans Mono.
 import { writeFileSync } from 'node:fs'
@@ -104,6 +104,10 @@ const scene = {
     { subject: 'spring menu: add seeded rye', age: '12m' },
     { subject: 'allergens: sesame in two loaves', age: '3h' },
     { subject: 'suppliers: new flour order day', age: '2d' },
+    { subject: 'recipes: focaccia proof time', age: '3d' },
+    { subject: 'staff rota: summer weekends', age: '4d' },
+    { subject: 'pricing: butter went up', age: '5d' },
+    { subject: 'website: new opening hours', age: '6d' },
   ],
 }
 const colorOf = (path: string) => {
@@ -215,7 +219,7 @@ const singleSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="492" height="7
 writeFileSync(resolve(outDir, 'single.png'), new Resvg(singleSvg, { font: { loadSystemFonts: true, defaultFontFamily: 'DejaVu Sans' }, fitTo: { mode: 'zoom', value: 2 } }).render().asPng())
 console.log('wrote screens.png, terminal.png and single.png to', outDir)
 
-// wide.png: a wide pane: the map kept square, the notes in the middle, the big crab at the right.
+// wide.png: a wide pane: the map kept square at the left, the notes, the changes and the big crab at the right.
 const wideMap = draw(graph, { ...scene, width: 1100, height: 470 })
 const wideSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1132" height="502"><rect width="1132" height="502" rx="12" fill="#141722"/>${place(wideMap, 16, 16, 1100, 470)}</svg>`
 writeFileSync(resolve(outDir, 'wide.png'), new Resvg(wideSvg, { font: { loadSystemFonts: true, defaultFontFamily: 'DejaVu Sans' }, fitTo: { mode: 'zoom', value: 1.5 } }).render().asPng())

@@ -346,8 +346,6 @@ function framed(scene: Scene, area: Box, active: Dot | undefined, loop: (seconds
 /** The big crab's pose for what Claude is doing. */
 export const WORKING = { thinking: 'think', reading: 'used', searching: 'look', editing: 'changes', shell: 'links' } as const
 
-const crabFit = (w: number, h: number) => Math.min(10, Math.floor(Math.min((w - 8) / (BIG.cols + 6), (h - 8) / (BIG.rows + 2))))
-
 /** The big crab at rest, in idle, standing on the floor of `area`: at its right, or in the middle. */
 function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middle' = 'right'): string {
   // The map is drawn zoomed; the crab is drawn in screen pixels, so each of its pixels covers whole ones and no seam
@@ -421,19 +419,6 @@ export const sameLayer = (a: string, b: string): boolean => a.replace(/ begin="[
 export const mapOf = (svg: string): string => {
   const from = svg.indexOf(GAZE_FROM)
   return from < 0 ? svg : svg.slice(0, from) + svg.slice(svg.indexOf(GAZE_TO) + GAZE_TO.length)
-}
-
-/**
- * The colony kept square when the area is much wider than tall, the big crab at rest in the room left at its right.
- * Otherwise the colony fills the area.
- */
-function grown(graph: Graph, scene: Scene, area: Box, coarse: number): string {
-  const side = area.h
-  const spare = area.w - side - 8
-  if (area.w - area.h < 150 || crabFit(spare, area.h) < 3) return colony(graph, scene, area, coarse)
-  const cw = (BIG.cols + 2) * crabFit(spare, area.h)
-  const square = { x: area.x, y: area.y, w: side, h: side }
-  return colony(graph, scene, square, coarse) + idleCrab(graph, scene, { x: area.x + area.w - cw - 8, y: area.y, w: cw + 8, h: area.h })
 }
 
 /** The colony of areas with the notes inside it, drawn into `box`. */
@@ -782,14 +767,15 @@ function story(graph: Graph, scene: Scene, box: Box): string {
 
 /** The notes before the current one, small, each fainter than the one above. */
 function recent(graph: Graph, scene: Scene, box: Box, count: number): string {
-  const fade = [0.95, 0.68, 0.46, 0.32]
+  // Four or fewer fade as they always have; a longer list fades evenly to the same faint end.
+  const fade = (k: number) => (count <= 4 ? [0.95, 0.68, 0.46, 0.32][k]! : 0.95 - (0.63 * k) / (count - 1))
   return scene.used
     .slice(1, 1 + count)
     .map((one, k) => {
-      const y = box.y + 13 + k * 19
+      const y = box.y + 13 + k * NOTE_LINE
       const room = Math.floor((box.w - 68) / 6)
       return (
-        `<g opacity="${fade[k] ?? 0.3}">` +
+        `<g opacity="${n(fade(k))}">` +
         cluster(box.x + 10, y - 3.5, 4.2, colorIn(graph, one.path)) +
         words(box.x + 20, y, cut(stem(scene, one.path), room), 12, INK, '', stem(scene, one.path)) +
         words(box.x + box.w - 4, y, one.use === 'shell' ? 'shell' : one.use, 10.5, one.use === 'edited' ? '#ffb454' : SOFT, 'text-anchor="end"') +
@@ -810,7 +796,7 @@ function countsOf(scene: Scene): Count[] {
   ]
 }
 
-/** The three counts on one line. */
+/** The three counts on one line, ending at about `x`: set from its left, since not every renderer ends a line of tspans at its anchor. */
 function totals(scene: Scene, x: number, y: number): string {
   const spans = countsOf(scene)
     .map(
@@ -818,53 +804,258 @@ function totals(scene: Scene, x: number, y: number): string {
         `<tspan${k ? ' dx="12"' : ''} font-size="13.5" font-weight="700" fill="${color}">${esc(value)}</tspan><tspan dx="3" font-size="11" fill="${SOFT}">${name}</tspan>`,
     )
     .join('')
-  return `<text x="${n(x)}" y="${n(y)}">${spans}</text>`
+  return `<text x="${n(x - totalsWidth(scene))}" y="${n(y)}">${spans}</text>`
 }
 
-/** The three counts one under another, as tall as the card beside them. */
-function stack(scene: Scene, box: Box): string {
-  const step = (box.h - 12) / 3
-  return (
-    card(box.x, box.y, box.w, box.h) +
-    countsOf(scene)
-      .map(([value, name, color], k) => {
-        const y = box.y + 6 + step * k + step / 2 + 4.5
-        return (
-          words(box.x + 28, y, value, 13.5, color, 'text-anchor="end" font-weight="700"') + words(box.x + 33, y, name, 11, SOFT)
-        )
-      })
-      .join('')
-  )
-}
+/** About how wide the counts are: digits at 13.5, names at 11. */
+const totalsWidth = (scene: Scene): number =>
+  countsOf(scene).reduce((sum, [value, name]) => sum + value.length * 8.5 + 3 + name.length * 6.1, 24)
 
 /** Pane pixels per drawing unit: the same at every pane size, so text and cards never grow with it. */
 export const ZOOM = 1.1
 
-/** What the notes learned lately: the last commits. */
-function changed(scene: Scene, box: Box): string {
-  const room = Math.floor((box.w - 44) / 5.9)
-  return (
-    heading(box.x + 8, box.y + 12, 'LATEST CHANGES', 1.2, LIGHT) +
-    (scene.changes ?? [])
-      .slice(0, 3)
-      .map(
-        (one, k) =>
-          words(box.x + 8, box.y + 29 + k * 17, cut(one.subject, room), 11, '#c3c9da', '', one.subject) +
-          words(box.x + box.w - 4, box.y + 29 + k * 17, one.age, 10.5, SOFT, 'text-anchor="end"'),
-      )
-      .join('')
-  )
-}
-
 /** The most characters the app takes in one drawing. */
 export const LIMIT = 131072
 
-/** A very large pane gets bigger pixels in its sponge, so the drawing still fits. */
+// The map's four cells. The colony is always the first, at the top left; the big crab always the last, at the bottom
+// right; the notes come before the changes. The colony wants a square, the crab about one; the two text cells take any
+// shape, and grow by lines.
+
+export type Cell = 'graph' | 'notes' | 'changes' | 'crab'
+type Tree = Cell | { dir: 'row' | 'col'; kids: Tree[] }
+type Dims = { w: number; h: number }
+const across = (...kids: Tree[]): Tree => ({ dir: 'row', kids })
+const down = (...kids: Tree[]): Tree => ({ dir: 'col', kids })
+
+/** Every way the cells are tried, each read left to right, then top to bottom. */
+const ARRANGEMENTS: Record<string, Tree> = {
+  row: across('graph', 'notes', 'changes', 'crab'),
+  grid: down(across('graph', 'notes'), across('changes', 'crab')),
+  left: across('graph', down('notes', 'changes', 'crab')),
+  leftPair: across('graph', down('notes', across('changes', 'crab'))),
+  three: across('graph', down('notes', 'changes'), 'crab'),
+  top: down('graph', across('notes', 'changes', 'crab')),
+  topPair: down('graph', 'notes', across('changes', 'crab')),
+  topWide: down('graph', across('notes', 'changes'), 'crab'),
+  column: down('graph', 'notes', 'changes', 'crab'),
+}
+
+const GAP = 8
+/** A text cell's heading line. */
+const HEAD = 18
+const NOTE_LINE = 19
+const CHANGE_LINE = 17
+/** The least each cell takes: the colony with room for its sponge, the notes their card, the changes two commits. */
+const LEAST = { graph: { w: 120, h: 120 }, notes: { w: 230, h: HEAD + 74 }, changes: { w: 200, h: 29 + CHANGE_LINE + 4 } }
+/** When even that does not fit: a smaller colony, and the notes cell down to its line of counts. */
+const SQUEEZED = { ...LEAST, graph: { w: 60, h: 60 }, notes: { w: 180, h: 20 } }
+type Least = typeof LEAST
+/** Room for about three lines: the card and three earlier notes, or three commits. Room left over fills these first. */
+const COMFORT: Least = { ...LEAST, notes: { w: 230, h: HEAD + 84 + 4 + 3 * 19 }, changes: { w: 200, h: 33 + 2 * 17 } }
+
+const cardOf = (box: Dims): number => (box.h - HEAD >= 84 + NOTE_LINE ? 84 : 70)
+/** A wide notes cell has the earlier notes beside the card instead of under it. */
+const isBeside = (box: Dims): boolean => box.w >= 560
+/** How many earlier notes the notes cell has room for. */
+function noteLines(box: Dims): number {
+  if (box.h < HEAD + 70) return 0
+  return Math.max(0, Math.floor((isBeside(box) ? box.h - HEAD : box.h - HEAD - cardOf(box) - 4) / NOTE_LINE))
+}
+/** How many commits the changes cell has room for, in one column. */
+const changeLines = (box: Dims): number => (box.h < 33 ? 0 : Math.floor((box.h - 33) / CHANGE_LINE) + 1)
+/** The size the big crab is drawn at in a cell, in screen pixels to its pixel (as `idleCrab` sizes it). */
+const crabSize = (box: Dims): number =>
+  Math.min(10, Math.floor(Math.min((box.w * ZOOM - 4) / (BIG.cols + 2), (box.h * ZOOM - 8) / (BIG.rows + 2))))
+/** The cell the big crab takes at size `u`. */
+const crabCell = (u: number): Dims => ({
+  w: Math.ceil(((BIG.cols + 2) * u + 4) / ZOOM) + 1,
+  h: Math.ceil(((BIG.rows + 2) * u + 8) / ZOOM) + 1,
+})
+
+const has = (t: Tree, cell: Cell): boolean => (typeof t === 'string' ? t === cell : t.kids.some(kid => has(kid, cell)))
+function without(t: Tree, cell: Cell): Tree | undefined {
+  if (typeof t === 'string') return t === cell ? undefined : t
+  const kids = t.kids.map(kid => without(kid, cell)).filter((kid): kid is Tree => kid !== undefined)
+  return kids.length === 0 ? undefined : kids.length === 1 ? kids[0] : { dir: t.dir, kids }
+}
+/** How the room left over is shared out: the notes a little more than the changes. */
+const WEIGHT: Record<Cell, number> = { graph: 0, notes: 3, changes: 2, crab: 0 }
+const weightOf = (t: Tree): number => (typeof t === 'string' ? WEIGHT[t] : t.kids.reduce((sum, kid) => sum + weightOf(kid), 0))
+
+/** The least room a branch without the colony takes along `axis`. */
+function need(t: Tree, axis: keyof Dims, crab: Dims, least: Least): number {
+  if (typeof t === 'string') return t === 'crab' ? crab[axis] : least[t as Exclude<Cell, 'crab'>][axis]
+  const each = t.kids.map(kid => need(kid, axis, crab, least))
+  return (t.dir === 'row') === (axis === 'w') ? each.reduce((a, b) => a + b, 0) + GAP * (each.length - 1) : Math.max(...each)
+}
+
+/**
+ * Lays `t` out in `box`: along each split, the branch with the colony takes `side`, the crab its own size, and the
+ * text cells share the rest. False when a cell gets less than it needs.
+ */
+function split(t: Tree, box: Box, side: number, crab: Dims, least: Least, out: Partial<Record<Cell, Box>>): boolean {
+  if (typeof t === 'string') {
+    out[t] = box
+    const want = t === 'crab' ? crab : least[t]
+    return box.w >= want.w && box.h >= want.h
+  }
+  const axis = t.dir === 'row' ? 'w' : 'h'
+  const fixed = t.kids.map(kid => has(kid, 'graph') || kid === 'crab')
+  const sizes = t.kids.map((kid, i) => (has(kid, 'graph') ? side : kid === 'crab' ? crab[axis] : need(kid, axis, crab, least)))
+  let extra = box[axis] - GAP * (t.kids.length - 1) - sizes.reduce((a, b) => a + b, 0)
+  if (extra < 0) return false
+  // First each text branch up to about three lines, in turn, then the rest shared by weight.
+  t.kids.forEach((kid, i) => {
+    if (fixed[i] || least === SQUEEZED) return
+    const more = Math.min(extra, Math.max(0, need(kid, axis, crab, COMFORT) - sizes[i]!))
+    sizes[i]! += more
+    extra -= more
+  })
+  const weights = t.kids.map((kid, i) => (fixed[i] ? 0 : weightOf(kid)))
+  const total = weights.reduce((a, b) => a + b, 0)
+  // Room no text cell grows into goes to the last cell, the crab's corner.
+  if (total > 0) weights.forEach((weight, i) => (sizes[i]! += Math.floor((extra * weight) / total)))
+  // What rounding left, so the cells end at the room's edge.
+  sizes[sizes.length - 1]! += box[axis] - GAP * (t.kids.length - 1) - sizes.reduce((a, b) => a + b, 0)
+  let at = axis === 'w' ? box.x : box.y
+  return t.kids.every((kid, i) => {
+    const part = axis === 'w' ? { x: at, y: box.y, w: sizes[i]!, h: box.h } : { x: box.x, y: at, w: box.w, h: sizes[i]! }
+    at += sizes[i]! + GAP
+    return split(kid, part, side, crab, least, out)
+  })
+}
+
+/**
+ * How good a layout is. The colony's square side counts most; but the first three lines of each text cell and a crab
+ * up to a middling size are each worth more than the colony room they take, so those come first. Later lines and a
+ * bigger crab only take room nothing else wants.
+ */
+function worth(cells: Partial<Record<Cell, Box>>): number {
+  const g = cells.graph!
+  const short = Math.min(g.w, g.h)
+  const long = Math.max(g.w, g.h)
+  // The colony's oval uses a little more than a square; past that the room is lost to it.
+  let v = 1.5 * short + 0.15 * (Math.min(long, short * 1.2) - short) - 0.8 * Math.max(0, long - short * 1.2)
+  const lines = (count: number, first: number, most: number) => first * Math.min(3, count) + 4 * Math.max(0, Math.min(most, count) - 3)
+  const { notes, changes, crab } = cells
+  if (notes) v += (notes.h >= LEAST.notes.h ? 0 : -80) + lines(noteLines(notes), 32, 8) + 0.05 * Math.min(notes.w, 420)
+  if (changes) v += lines(changeLines(changes), 30, 10) + 0.05 * Math.min(changes.w, 420)
+  if (crab) {
+    const u = crabSize(crab)
+    v += 40 * Math.min(5, u) + 3 * Math.max(0, Math.min(8, u) - 5) - (Math.max(crab.w, crab.h) > 2.2 * Math.min(crab.w, crab.h) ? 10 : 0)
+  }
+  return v
+}
+
+export type Arrangement = { name: string; cells: Partial<Record<Cell, Box>> }
+const arranged = new Map<string, Arrangement>()
+/** The last pick: kept unless another is clearly better, so dragging the pane's edge does not flip it back and forth. */
+let lastPick = ''
+const STAY = 12
+
+/**
+ * The best of the arrangements for a `width` by `height` room, cells placed from 0, 0. The four cells if they fit;
+ * then without the crab; then without the changes; then the colony and a line of counts.
+ */
+export function arrange(width: number, height: number): Arrangement {
+  const key = `${width}x${height} ${lastPick}`
+  const known = arranged.get(key)
+  if (known) {
+    lastPick = known.name
+    return known
+  }
+  const room = { x: 0, y: 0, w: width, h: height }
+  const tries: [drop: Cell[], least: Least][] = [
+    [[], LEAST],
+    [['crab'], LEAST],
+    [['crab', 'changes'], LEAST],
+    [['crab', 'changes'], SQUEEZED],
+  ]
+  let best: (Arrangement & { score: number }) | undefined
+  for (const [drop, least] of tries) {
+    for (const [name, full] of Object.entries(ARRANGEMENTS)) {
+      const tree = drop.reduce<Tree | undefined>((t, cell) => t && without(t, cell), full)!
+      const sizes = drop.includes('crab') ? [0] : [3, 4, 5, 6, 7, 8, 9, 10]
+      for (const u of sizes) {
+        const crab = u ? crabCell(u) : { w: 0, h: 0 }
+        const most = Math.max(width, height)
+        const step = Math.max(2, Math.ceil((most - least.graph.w) / 100))
+        for (let side = least.graph.w; side <= most; side += step) {
+          const cells: Partial<Record<Cell, Box>> = {}
+          if (!split(tree, room, side, crab, least, cells)) continue
+          const score = worth(cells) + (name === lastPick ? STAY : 0)
+          if (!best || score > best.score) best = { name, cells, score }
+        }
+      }
+    }
+    if (best) break
+  }
+  // Nothing fits at all: the colony alone.
+  const pick = best ? { name: best.name, cells: best.cells } : { name: 'alone', cells: { graph: room } }
+  if (arranged.size > 64) arranged.clear()
+  arranged.set(key, pick)
+  lastPick = pick.name
+  return pick
+}
+
+/** The notes cell: its heading and the counts, what is used now and why, and the notes used before it. */
+function notesCell(graph: Graph, scene: Scene, box: Box): string {
+  const named = spellWidth('NOTES', 1.2) + 14 + totalsWidth(scene) <= box.w
+  let out = (named ? heading(box.x + 2, box.y + 12, 'NOTES', 1.2, LIGHT) : '') + totals(scene, box.x + box.w - 2, box.y + 12)
+  const top = box.y + HEAD
+  if (box.h < HEAD + 70) {
+    // Room for one line only: what is used now.
+    const latest = scene.used[0]
+    if (latest && box.h >= HEAD + 16) {
+      const line = `${scene.isRunning ? VERB[latest.use] : DONE[latest.use]} ${stem(scene, latest.path)}`
+      out += words(box.x + 2, top + 13, cut(line, Math.floor(box.w / 6.5)), 12, INK, '', line)
+    }
+    return out
+  }
+  const card = cardOf(box)
+  const count = Math.min(8, Math.max(0, scene.used.length - 1), noteLines(box))
+  if (isBeside(box)) {
+    const wide = Math.min(380, Math.round(box.w * 0.55))
+    const list = Math.min(380, box.w - wide - 12)
+    out += story(graph, scene, { x: box.x, y: top, w: wide, h: card })
+    out += recent(graph, scene, { x: box.x + wide + 12, y: top, w: list, h: count * NOTE_LINE }, count)
+  } else {
+    const wide = Math.min(box.w, 640)
+    out += story(graph, scene, { x: box.x, y: top, w: wide, h: card })
+    out += recent(graph, scene, { x: box.x + 4, y: top + card + 4, w: wide - 4, h: count * NOTE_LINE }, count)
+  }
+  return out
+}
+
+/** The changes cell: its heading and whether the notes are saved, then the last commits, in two columns when wide. */
+function changesCell(scene: Scene, box: Box): string {
+  let out = heading(box.x + 2, box.y + 12, 'CHANGES', 1.2, LIGHT)
+  if (scene.fresh) {
+    const { text, isStale } = scene.fresh
+    const shown = cut(text, Math.floor((box.w - spellWidth('CHANGES', 1.2) - 14) / 5.9))
+    out += words(box.x + box.w - 2, box.y + 12, shown, 11, isStale ? '#ffb454' : '#a6ec6c', `text-anchor="end"${isStale ? ' font-weight="700"' : ''}`, text)
+  }
+  const list = scene.changes ?? []
+  if (list.length === 0) return out + words(box.x + 2, box.y + 29, 'No commits yet', 11, SOFT)
+  const rows = changeLines(box)
+  const columns = box.w >= 760 && list.length > rows ? 2 : 1
+  // A column much wider than this puts the age too far from its subject.
+  const wide = Math.min(520, (box.w - (columns - 1) * 16) / columns)
+  const room = Math.floor((wide - 44) / 5.9)
+  list.slice(0, rows * columns).forEach((one, k) => {
+    const x = box.x + Math.floor(k / rows) * (wide + 16)
+    const y = box.y + 29 + (k % rows) * CHANGE_LINE
+    out += words(x + 2, y, cut(one.subject, room), 11, '#c3c9da', '', one.subject) + words(x + wide - 2, y, one.age, 10.5, SOFT, 'text-anchor="end"')
+  })
+  return out
+}
+
+/** A very large pane gets bigger pixels in its sponge, so the drawing, the crab's looks included, still fits. */
 export function draw(graph: Graph, scene: Scene): string {
   let out = ''
   for (const coarse of [1, 1.5, 2.2, 3.2]) {
     out = drawAt(graph, scene, coarse)
-    if (mapOf(out).length <= LIMIT) break
+    if (out.length <= LIMIT) break
   }
   return out
 }
@@ -882,63 +1073,16 @@ function drawAt(graph: Graph, scene: Scene, coarse: number): string {
       (tip(scene.title, name) ? `<rect x="2" y="4" width="${n(spellWidth(name, 1.8))}" height="14" fill="none" data-tip="">${tip(scene.title, name)}</rect>` : '')
     : words(2, 16, name, 15, INK, 'font-weight="700"', scene.title)
   out += titled
-  // Beside the count: whether the notes are saved. A narrow pane keeps that alone.
-  const saved = scene.fresh
-    ? `<tspan fill="${scene.fresh.isStale ? '#ffb454' : '#a6ec6c'}"${scene.fresh.isStale ? ' font-weight="700"' : ''}>${esc(scene.fresh.text)}</tspan>`
+  const { cells } = arrange(W, H - 24)
+  const at = (box: Box): Box => ({ ...box, y: box.y + 24 })
+  // Whether the notes are saved stands in the changes cell; without one, beside the count when there is room.
+  const saved = scene.fresh && !cells.changes && W >= 340
+    ? ` · <tspan fill="${scene.fresh.isStale ? '#ffb454' : '#a6ec6c'}"${scene.fresh.isStale ? ' font-weight="700"' : ''}>${esc(scene.fresh.text)}</tspan>`
     : ''
-  const counted = saved && W < 340 ? '' : `${esc(count)}${saved ? ' · ' : ''}`
-  out += `<text x="${W - 2}" y="16" font-size="11" fill="${SOFT}" text-anchor="end">${counted}${saved}</text>`
-  const lines = Math.min(3, scene.changes?.length ?? 0)
-  const block = lines ? 20 + lines * 17 : 0
-  // Only as many lines as there are earlier notes: an empty line is wasted room.
-  const fits = (room: number, most: number) => Math.max(0, Math.min(most, scene.used.length - 1, Math.floor(room / 19)))
-  // Wide enough for three: the colony square at the left, the notes in the middle, the big crab at the right.
-  const crabU = crabFit(W * 0.28, H - 24)
-  const crabW = crabU >= 3 ? (BIG.cols + 2) * crabU + 8 : 0
-  const square = Math.min(H - 24, W - 24 - crabW - 240)
-  const isThree = W >= 440 && W >= H * 1.15 && crabW > 0 && square >= 300
-  if (W >= 440 && (H < 430 || W > H * 1.45 || isThree)) {
-    // Side by side: the colony left; the story, the notes before it and the counts right.
-    const side = isThree ? W - square - 24 - crabW : Math.round(Math.max(210, Math.min(330, W * 0.4)))
-    const x = isThree ? square + 12 : W - side
-    const card = H >= 200 ? 84 : 70
-    const shown = fits(H - 28 - card - 6 - 24, 4)
-    out += story(graph, scene, { x, y: 28, w: side, h: card })
-    out += recent(graph, scene, { x, y: 28 + card + 4, w: side, h: shown * 19 }, shown)
-    const below = 28 + card + 8 + shown * 19
-    if (block && H - below - 24 >= block) out += changed(scene, { x, y: below, w: side, h: block })
-    if (isThree) {
-      out += colony(graph, scene, { x: 0, y: 24, w: square, h: square }, coarse)
-      out += idleCrab(graph, scene, { x: W - crabW, y: 24, w: crabW, h: H - 24 })
-    } else out += grown(graph, scene, { x: 0, y: 24, w: x - 12, h: H - 24 }, coarse)
-    out += totals(scene, x + 6, H - 7)
-  } else if (W >= 300 && H < 440) {
-    // Narrow and short: the counts stand beside the card, and the line they had goes to the colony.
-    const card = H >= 360 ? 84 : 70
-    const shown = fits(H >= 360 ? 19 : 0, 1)
-    const side = 90
-    const top = H - card - 2 - (shown ? shown * 19 + 4 : 0)
-    out += grown(graph, scene, { x: 0, y: 24, w: W, h: top - 26 }, coarse)
-    out += story(graph, scene, { x: 0, y: top, w: W - side - 6, h: card })
-    out += stack(scene, { x: W - side, y: top, w: side, h: card })
-    out += recent(graph, scene, { x: 4, y: top + card + 4, w: W - 4, h: shown * 19 }, shown)
-  } else {
-    const card = H >= 360 ? 84 : 70
-    const shown = fits(H >= 500 ? 76 : H >= 400 ? 38 : H >= 340 ? 19 : 0, 4)
-    const wide = Math.min(W, 640)
-    const left = Math.round((W - wide) / 2)
-    const extra = H >= 600 ? block : 0
-    const full = Math.max(60, H - 26 - card - 6 - shown * 19 - 28 - extra)
-    // A thin pane keeps the colony square; the big crab stands at the bottom, over the counts, if it fits.
-    const floor = full - W - 4
-    const isThin = floor >= 150 && crabFit(W, floor) >= 3
-    const room = isThin ? W : full
-    out += isThin ? colony(graph, scene, { x: 0, y: 24, w: W, h: room }, coarse) : grown(graph, scene, { x: 0, y: 24, w: W, h: room }, coarse)
-    if (isThin) out += idleCrab(graph, scene, { x: 0, y: H - 22 - floor, w: W, h: floor }, 'middle')
-    out += story(graph, scene, { x: left, y: 26 + room, w: wide, h: card })
-    out += recent(graph, scene, { x: left + 4, y: 26 + room + card + 4, w: wide - 4, h: shown * 19 }, shown)
-    if (extra) out += changed(scene, { x: left, y: 26 + room + card + 6 + shown * 19, w: wide, h: extra })
-    out += totals(scene, left + 8, H - 8)
-  }
+  out += `<text x="${W - 2}" y="16" font-size="11" fill="${SOFT}" text-anchor="end">${esc(count)}${saved}</text>`
+  out += colony(graph, scene, at(cells.graph!), coarse)
+  if (cells.crab) out += idleCrab(graph, scene, at(cells.crab), 'middle')
+  if (cells.notes) out += notesCell(graph, scene, at(cells.notes))
+  if (cells.changes) out += changesCell(scene, at(cells.changes))
   return `${out}</svg>`
 }

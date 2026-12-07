@@ -13,24 +13,23 @@ repositories. It is a separate add-on: Myco Notes stays agent-neutral and does n
 ## What it shows
 | Tab | What is there |
 |---|---|
-| **Map** | One mycelium strand per area of your notes (`area:` in a note's header, else its folder), with the best-linked and used notes on it. The note in use, what you asked and the step behind it; earlier notes fading with age; counts; whether the notes are committed; the latest commits when there is room. |
+| **Map** | Four sections. The **map**: one mycelium strand per area of your notes (`area:` in a note's header, else its folder), with the best-linked and used notes on it. **Notes**: the note in use, what you asked and the step behind it, earlier notes fading with age, and the counts. **Changes**: whether the notes are committed and the latest commits. The **funguy**, the big crab. |
 | **Used** | The notes this session read, edited or searched, grouped under the request they served. |
 | **To look at** | Uncommitted notes, a missing sync-log line, passed follow-up and review dates, missing references, other lint warnings, unsorted inbox entries. **Fix these…** puts a request in your message box. Nothing is sent until you send it. |
 | **Changes** | The last 40 commits with their age. |
 | **Tools** | Buttons for the upkeep of the notes (update, review, audit, sort inbox, health check, wrap up), each putting a request in your message box for you to send; links to your served notes map, if you give its address. |
 
-The layout follows the pane: tall, short, narrow or wide. A narrow pane shortens two tab names to **Look** and **Log**.
+The layout follows the pane: tall, short, narrow or wide. On the Map tab the map is always at the top left and the funguy at the bottom right; the map stays about square, the funguy too, and the two text sections take whatever shape is left, gaining lines as they grow. Where all four do not fit, the funguy goes first, then the changes. A narrow pane shortens two tab names to **Look** and **Log**.
 
-![The map in a wide pane: the map kept square at the left, the note in use and the latest changes in the middle, the big crab at the right](assets/wide.png)
+![The map in a wide pane: the map kept square at the left, the notes at the top right, the changes and the big crab under them](assets/wide.png)
 
 Where a tab leaves room under its list, the fungi crab stands there, bigger, painted like the crab on the map (a splotch
 on each leg, patches on its body). Its pose follows the tab: reading a book under **Used**, with a magnifying glass under
 **To look at** (the lens magnifies the eye under it), with a quill and scroll under **Changes**, and holding up a wrench
 under **Tools**. At rest it breathes, glances, blinks and hops, and what it holds bobs a moment behind it. While Claude
 works it takes the pose of what Claude is doing on any tab (thinking, reading, searching, writing, running a command);
-when the turn ends it takes that turn's splotches one at a time. On the map, a pane much wider or taller than square
-keeps the map square and gives the rest to the crab: at the right of a wide pane (the notes then take the middle), at
-the bottom of a thin one. There it idles without a tool, and works with Claude like on the other tabs. Not in a
+when the turn ends it takes that turn's splotches one at a time. On the map it has a section of its own at the
+bottom right. There it idles without a tool, and works with Claude like on the other tabs. Not in a
 terminal.
 
 ## You need

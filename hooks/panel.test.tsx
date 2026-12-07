@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { LIMIT, ZOOM, areasOf, buildGraph, crabColors, crabLook, crabTimeline, draw, layoutDots, mapOf, pick, sameLayer, seat, strandsOf, legsOf, route, settleAt, tipsOf } from './graph'
+import { LIMIT, ZOOM, arrange, areasOf, buildGraph, crabColors, crabLook, crabTimeline, draw, layoutDots, mapOf, pick, sameLayer, seat, strandsOf, legsOf, route, settleAt, tipsOf } from './graph'
 import { PLACES, POSES, bigCrab, poseArt, shade, soaked, startPalette } from './pixel'
 import { cells } from './cells'
 import { brief, changePages, drawBuddy, drawChanges, wrap, drawLook, drawStrip, drawUsed, lookPages, usedPages } from './tables'
@@ -239,12 +239,26 @@ test('the colony reads links and areas, and draws', () => {
   }
   expect(draw(graph, { ...scene, isStill: true }).includes('<animate')).toBe(false)
 
-  // A narrow short pane has the counts level with the card, to its right.
-  const level = draw(graph, { ...scene, width: 376, height: 352 })
-  const panels = [...level.matchAll(/<path d="M([\d.]+) ([\d.]+)[^"]*" fill="[^"]+" opacity="\.1" data-card=""/g)]
-  expect(panels.length).toBe(2)
-  expect(panels[0]![2]).toBe(panels[1]![2])
-  expect(Number(panels[1]![1]) > Number(panels[0]![1])).toBe(true)
+  // Four cells, whatever the pane's shape: the colony at the top left, the big crab at the bottom right, the notes
+  // before the changes; inside the room, never overlapping; the colony about square, and each cell at least its least.
+  for (const [width, height] of [[460, 770], [460, 370], [300, 900], [860, 368], [860, 820], [600, 600], [1200, 500], [1600, 900], [700, 1000], [432, 300]] as const) {
+    const W = Math.round(width / ZOOM)
+    const A = Math.round(height / ZOOM) - 24
+    const { cells } = arrange(W, A)
+    const { graph: g, notes, changes, crab } = cells
+    expect(g && notes && changes && crab ? 'all four' : `missing at ${width}x${height}`).toBe('all four')
+    const all = [g!, notes!, changes!, crab!]
+    for (const box of all) expect(box.x >= 0 && box.y >= 0 && box.x + box.w <= W && box.y + box.h <= A).toBe(true)
+    all.forEach((a, i) => all.slice(i + 1).forEach(b => expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true)))
+    expect(all.every(box => g!.x <= box.x && g!.y <= box.y)).toBe(true)
+    expect(all.every(box => crab!.x + crab!.w >= box.x + box.w && crab!.y + crab!.h >= box.y + box.h)).toBe(true)
+    expect(notes!.y + notes!.h <= changes!.y || notes!.x + notes!.w <= changes!.x).toBe(true)
+    expect(Math.max(g!.w, g!.h) / Math.min(g!.w, g!.h) <= 1.25).toBe(true)
+    expect(notes!.w >= 230 && changes!.w >= 200 && changes!.h >= 50).toBe(true)
+  }
+  // A small pane keeps the colony and the counts when the other cells do not fit.
+  const tiny = arrange(Math.round(300 / ZOOM), Math.round(160 / ZOOM) - 24)
+  expect(Boolean(tiny.cells.graph && tiny.cells.notes)).toBe(true)
 
   // Using a note never moves a hub.
   const before = layoutDots(graph, [])
@@ -326,7 +340,9 @@ test('freshness, searches and the fix request', () => {
   const scene = { used: [], trail: [], isRunning: false, isStill: true, width: 432, height: 800, now: 0, label: (p: string) => p, title: 'lab', notes: 1, checkedAt: '10:00', toLookAt: 0, ask: '', fresh: { text: 'committed 3h ago', isStale: false }, changes: [{ subject: 'add <a> note', age: '3h' }] }
   expect(draw(graph, scene)).toContain('committed 3h ago')
   expect(draw(graph, scene)).toContain('add &lt;a&gt; note')
-  expect(draw(graph, { ...scene, height: 350 }).includes('LATEST CHANGES')).toBe(false)
+  // The changes have a cell of their own, so a short pane shows them too.
+  expect(draw(graph, { ...scene, height: 350 })).toContain('add &lt;a&gt; note')
+  expect(draw(graph, { ...scene, height: 350 })).toContain('committed 3h ago')
 })
 
 test('commits wrap to two lines and page by height', () => {
