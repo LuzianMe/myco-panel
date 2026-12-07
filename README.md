@@ -6,7 +6,7 @@ alive.*
 A [Claude Code](https://claude.com/claude-code) mod for [Myco Notes](https://github.com/LuzianMe/myco-notes)
 repositories. It is a separate add-on: Myco Notes stays agent-neutral and does not depend on it.
 
-![The panel: a mycelium map of the notes with the crab on the note in use, the same map in a short pane, the notes used with why, and a table of what needs attention](assets/screens.png)
+![The panel: a mycelium map of the notes with the crab on the note in use, the same map in a short pane, the notes used with why, a table of what needs attention with the big crab and its magnifying glass under it, and the crab's pose on each tab](assets/screens.png)
 
 *Drawn by the panel's own code from an invented bakery's notes ([tools/screens](tools/screens/screens.mts) makes them again). The app's fonts and sizing differ a little.*
 

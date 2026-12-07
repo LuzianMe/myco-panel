@@ -11,9 +11,10 @@ import { Resvg } from '@resvg/resvg-js'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const outDir = resolve(process.argv[2] ?? resolve(repo, 'assets'))
-const { buildGraph, areasOf, draw } = await import(`${repo}/hooks/graph.ts`)
+const { buildGraph, areasOf, crabLook, draw } = await import(`${repo}/hooks/graph.ts`)
+const { bigCrab, BIG } = await import(`${repo}/hooks/pixel.ts`)
 const { cells } = await import(`${repo}/hooks/cells.ts`)
-const { drawUsed, drawLook } = await import(`${repo}/hooks/tables.ts`)
+const { drawBuddy, drawUsed, drawLook } = await import(`${repo}/hooks/tables.ts`)
 
 const notes: Record<string, string> = {}
 const add = (path: string, area: string, links: string[]) => {
@@ -150,8 +151,19 @@ const usedSheet = drawUsed(entries, 460, true)
 svg += card(534, 461, 494, usedSheet.height + 70, 'Used')
 svg += place(usedSheet.source, 551, 501, 460, usedSheet.height)
 const lookSheet = drawLook(rows, 460, true)
-svg += card(1048, 20, 494, lookSheet.height + 70, 'To look at')
+// The big crab in the room left under the list, in the colors the walk gave it.
+const look = crabLook(graph, steps, now)
+const lookBuddy = drawBuddy('look', look, 460, 230, true)!
+svg += card(1048, 20, 494, lookSheet.height + lookBuddy.height + 80, 'To look at')
 svg += place(lookSheet.source, 1065, 60, 460, lookSheet.height)
+svg += place(lookBuddy.source, 1065, 70 + lookSheet.height, 460, lookBuddy.height)
+// Its pose on each of the other tabs.
+const poseTop = 20 + lookSheet.height + lookBuddy.height + 100
+const u = 3.6
+const cell = 494 / 4
+svg += card(1048, poseTop, 494, H - 20 - poseTop, 'The crab under Used, To look at, Changes, Tools')
+;(['used', 'look', 'changes', 'links'] as const).forEach((pose, k) =>
+  (svg += bigCrab(1048 + k * cell + (cell - BIG.cols * u) / 2, poseTop + 44, u, pose, look)))
 svg += '</svg>'
 
 const png = new Resvg(svg, { font: { loadSystemFonts: true, defaultFontFamily: 'DejaVu Sans' }, fitTo: { mode: 'width', value: W } }).render().asPng()

@@ -580,11 +580,11 @@ const BIG_BASE = [
   'dddcdddddddddddddcd',
   '..ggggggggggggggg..',
   '...bbbbbbbbbbbbb...',
-  '...bbxbbbbbbbbxb...',
+  '...bbxbbbbbbbxbb...',
   '...bbbbbbbbbbbbb...',
   '...bbbbbbbbbbbbb...',
   '...bbbbbbbbbbbbb...',
-  '...bbbbbbxbbbbbb...',
+  '...bxbbbbbbbbbxb...',
   '...bbbbbbbbbbbbb...',
   '...uuuuuuuuuuuuu...',
   '...ll.ll...ll.ll...',
@@ -604,8 +604,8 @@ const arm = (row: number, col: number): Layer => ({ row, col, art: ['bbb', 'bbb'
 /** One pose a tab: reading what was used, looking things over, writing the log, at work with the tools. */
 export const POSES = {
   used: [
-    ...eyes(14, 11),
-    { row: 16, col: 6, art: ['bb.............bb', 'bbppppppptppppppbb', '.bpiiiiiptpiiiiipb', '..ppppppptppppppp', '..piiiiiptpiiiip.', '..tttttttttttttt.'] },
+    ...eyes(12, 11),
+    { row: 15, col: 7, art: ['bbpppppptppppppbb', 'bbpiiiiptpiiiipbb', '.bpppppptppppppb.', '..ttttttttttttt..'] },
   ],
   look: [
     ...eyes(13, 10, 17),
