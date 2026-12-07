@@ -6,8 +6,8 @@ import { CORAL, DEEP, LIGHT, noise, shade, soaked, type Palette } from './pixel'
 /** A run of characters drawn alike. */
 export type Run = { text: string; color?: string; backgroundColor?: string }
 
-// The mini crab, 7 by 6 pixels: c cap, w spot, g gills, b body, x speckle, e eye, l leg.
-const MINI = ['..ccc..', '.cwccw.', '.ggggg.', 'bebbbeb', '.bxbxb.', '.l.l.l.']
+// The mini crab, 7 by 6 pixels: c cap, w spot, g gills, b body, x speckle, e eye, 5-7 legs, a and r arms.
+const MINI = ['..ccc..', '.cwccw.', '.ggggg.', 'aebbber', '.bxbxb.', '.5.6.7.']
 const EYE = '#141722'
 
 export type CellScene = {
@@ -121,7 +121,10 @@ export function cells(graph: Graph, scene: CellScene): Run[][] {
     return places.has(k) ? scaled(places.get(k)!) : undefined
   }
   const { at, look } = crabAt(graph, scene, spot, { x: cx, y: cy })
-  const colors: Record<string, string> = { c: look.cap, w: look.spot, g: look.gill, b: look.body, x: look.speck, e: EYE, l: look.leg }
+  const colors: Record<string, string> = {
+    c: look.cap, w: look.spot, g: look.gill, b: look.body, x: look.speck, e: EYE,
+    5: look.legs[0], 6: look.legs[1], 7: look.legs[2], a: look.armL, r: look.armR,
+  }
   const left = Math.round(at.x) - 3
   const top = Math.round(at.y) - MINI.length - 1
   // A clear ring one pixel wide around it, so the crab reads apart from the strands behind it.

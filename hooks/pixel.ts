@@ -199,7 +199,8 @@ export function mushroom(x: number, y: number, u: number, kind: Shroom, cap: str
   return `<g transform="translate(${r1(x)} ${r1(y)}) rotate(${turn})">${paint(all, colors, -(half + 1) * u, -(art.length + 1) * u, u)}</g>`
 }
 
-// A little Claude crab wearing a spotted mushroom cap: c cap, w spot, g gills, b body, x speckle, e eye, l leg.
+// A little Claude crab wearing a spotted mushroom cap: c cap, w spot, g gills, b body, x speckle, e eye,
+// 5-8 the legs, a and r the arms.
 const CRAB = [
   '....ccccc....',
   '..ccwcccccc..',
@@ -207,40 +208,67 @@ const CRAB = [
   '.cwccccccccc.',
   '..ggggggggg..',
   '..bbxbbbxbb..',
-  'bbbebbbbbebbb',
-  'bbbebbbbbebbb',
+  'aabebbbbbebrr',
+  'aabebbbbbebrr',
   '..bxbbbbbxb..',
-  '..l.l...l.l..',
-  '..l.l...l.l..',
+  '..5.6...7.8..',
+  '..5.6...7.8..',
 ]
 
-/** The crab's colors, part by part. */
-export type Palette = { cap: string; spot: string; gill: string; body: string; speck: string; leg: string }
+/** The crab's colors, place by place: each leg, each arm, the body's speckles or patches, the cap's parts. */
+export type Palette = {
+  cap: string
+  spot: string
+  gill: string
+  body: string
+  speck: string
+  legs: [string, string, string, string]
+  armL: string
+  armR: string
+}
 
 /** Claude orange all over, as the crab starts. */
 export const CLAUDE = '#d97757'
-export const startPalette = (body: string = CLAUDE): Palette => ({
-  cap: shade(body, 0.28),
-  spot: CREAM,
-  gill: shade(body, -0.35),
-  body,
-  speck: body,
-  leg: shade(body, -0.18),
-})
+export const startPalette = (body: string = CLAUDE): Palette => {
+  const leg = body
+  return { cap: shade(body, 0.28), spot: CREAM, gill: shade(body, -0.35), body, speck: body, legs: [leg, leg, leg, leg], armL: body, armR: body }
+}
 
-/** The parts a note's color takes over, in turn: the small ones first, the cap last. The body stays Claude's. */
-const SOAKS: ((color: string) => Partial<Palette>)[] = [
-  color => ({ spot: shade(color, 0.2) }),
-  color => ({ speck: color }),
-  color => ({ gill: shade(color, -0.25) }),
-  color => ({ leg: shade(color, -0.1) }),
-  color => ({ cap: shade(color, 0.05) }),
+/** `a` moved `by` of the way toward `b`. */
+export function mix(a: string, b: string, by: number): string {
+  const part = (at: number) => {
+    const from = parseInt(a.slice(at, at + 2), 16)
+    const to = parseInt(b.slice(at, at + 2), 16)
+    return Math.round(from + (to - from) * by)
+      .toString(16)
+      .padStart(2, '0')
+  }
+  return `#${part(1)}${part(3)}${part(5)}`
+}
+
+/**
+ * The places a note paints, in turn, spread over the crab: a leg, the body, the cap's spots, the next leg,
+ * the left arm, … Every crab, big or small, takes the same places; past the last, the newest paint over the oldest.
+ */
+const SOAKS: ((p: Palette, color: string) => void)[] = [
+  (p, c) => (p.legs[0] = c),
+  (p, c) => (p.speck = c),
+  (p, c) => (p.spot = shade(c, 0.2)),
+  (p, c) => (p.legs[1] = c),
+  (p, c) => (p.armL = mix(p.body, c, 0.6)),
+  (p, c) => (p.legs[2] = c),
+  (p, c) => (p.gill = shade(c, -0.25)),
+  (p, c) => (p.legs[3] = c),
+  (p, c) => (p.armR = mix(p.body, c, 0.6)),
+  (p, c) => (p.cap = shade(c, 0.05)),
 ]
+export const PLACES = SOAKS.length
 
-/** The crab after landing on notes of these colors, oldest first: each landing takes over the next part. */
+/** The crab after landing on notes of these colors, oldest first: each landing paints the next place. */
 export function soaked(colors: string[]): Palette {
-  let palette = startPalette()
-  colors.forEach((color, k) => (palette = { ...palette, ...SOAKS[k % SOAKS.length]!(color) }))
+  const palette = startPalette()
+  palette.legs = [...palette.legs]
+  colors.forEach((color, k) => SOAKS[k % SOAKS.length]!(palette, color))
   return palette
 }
 
@@ -251,8 +279,8 @@ export function soaked(colors: string[]): Palette {
 export function crab(x: number, y: number, u: number, look: string | Palette, blink?: string): string {
   const p = typeof look === 'string' ? startPalette(look) : look
   const half = CRAB[0]!.length / 2
-  const codes: Record<string, number> = { c: 1, w: 2, g: 3, b: 4, e: 5, l: 6, x: 7 }
-  const colors = [GROUND, p.cap, p.spot, p.gill, p.body, GROUND, p.leg, p.speck]
+  const codes: Record<string, number> = { c: 1, w: 2, g: 3, b: 4, e: 5, x: 6, 5: 7, 6: 8, 7: 9, 8: 10, a: 11, r: 12 }
+  const colors = [GROUND, p.cap, p.spot, p.gill, p.body, GROUND, p.speck, ...p.legs, p.armL, p.armR]
   const ground: Bits = new Map()
   const bits: Bits = new Map()
   const lids: Bits = new Map()
@@ -609,7 +637,8 @@ export const POSES = {
     { row: 14, col: 6, art: ['...pppppp.pppppp...', 'aatpiiiiptpiiiiptrr', 'aatpppppptpppppptrr', '..tpiiiiptpiiiipt..', '...ttttttttttttt...'] },
   ],
   look: [
-    ...eyes(13, 10, 17),
+    // Both eyes are the crab's; the lens shows the one under it larger, wherever the lens is.
+    ...eyes(12, 10, 17),
     arm(14, 6),
     {
       row: 9,
@@ -618,9 +647,9 @@ export const POSES = {
         '..mmmmm..',
         '.mhoooom.',
         'mhoooooom',
-        'mooeeooom',
-        'mooeeooom',
-        'mooeeooom',
+        'mooooooom',
+        'mooooooom',
+        'mooooooom',
         'mooooooom',
         '.mooooom.',
         '..mmmmmt.',
@@ -650,11 +679,15 @@ export const POSES = {
   ],
 } satisfies Record<string, Layer[]>
 export type Pose = keyof typeof POSES
+/** What the crab holds: drawn apart from it, bobbing out of step. */
+const HELD = 'pitmq'
 
 /** The pose as rows of letters, every layer laid over the base. Glass keeps what is under it apart. */
-export function poseArt(pose: Pose): { solid: string[]; glass: string[] } {
+export function poseArt(pose: Pose): { solid: string[]; glass: string[]; under: string[] } {
   const solid = Array.from({ length: BIG_SIZE.rows }, () => [...'.'.repeat(BIG_SIZE.cols)])
   const glass = Array.from({ length: BIG_SIZE.rows }, () => [...'.'.repeat(BIG_SIZE.cols)])
+  // What a held thing covers: the crab goes on under it, so nothing is empty when it bobs.
+  const under = Array.from({ length: BIG_SIZE.rows }, () => [...'.'.repeat(BIG_SIZE.cols)])
   const lay = (layer: Layer) =>
     layer.art.forEach((line, j) =>
       [...line].forEach((ch, i) => {
@@ -662,84 +695,90 @@ export function poseArt(pose: Pose): { solid: string[]; glass: string[] } {
         const col = layer.col + i
         if (ch === '.' || row >= BIG_SIZE.rows || col >= BIG_SIZE.cols) return
         if (ch === 'o') glass[row]![col] = 'o'
-        else solid[row]![col] = ch
+        else {
+          const was = solid[row]![col]!
+          if (HELD.includes(ch) && !HELD.includes(was)) under[row]![col] = was
+          solid[row]![col] = ch
+        }
       }),
     )
   lay({ ...BIG_AT, art: BIG_BASE })
   // The plain eyes and arms belong to the body; a pose brings its own.
   POSES[pose].forEach(lay)
-  return { solid: solid.map(row => row.join('')), glass: glass.map(row => row.join('')) }
+  const text = (grid: string[][]) => grid.map(row => row.join(''))
+  return { solid: text(solid), glass: text(glass), under: text(under) }
 }
 
 /** The big crab's width and height in pixels, before scaling. */
 export const BIG = BIG_SIZE
 
-/** `a` moved `by` of the way toward `b`. */
-export function mix(a: string, b: string, by: number): string {
-  const part = (at: number) => {
-    const from = parseInt(a.slice(at, at + 2), 16)
-    const to = parseInt(b.slice(at, at + 2), 16)
-    return Math.round(from + (to - from) * by)
-      .toString(16)
-      .padStart(2, '0')
-  }
-  return `#${part(1)}${part(3)}${part(5)}`
-}
-
-/**
- * The places on the big crab a note paints, in turn, spread over it: a leg's splotch, the body's patches,
- * the cap's spots, the next leg, an arm, … Past the last, the newest paint over the oldest.
- */
-export const BIG_SLOTS = ['5', '1', 'w', '6', 'a', '7', 'g', '8', 'r', 'c'] as const
-const SLOT_PAINT: Record<(typeof BIG_SLOTS)[number], (color: string) => string> = {
-  1: c => c,
-  5: c => c, 6: c => c, 7: c => c, 8: c => c,
-  a: c => mix(CLAUDE, c, 0.6), r: c => mix(CLAUDE, c, 0.6),
-  w: c => shade(c, 0.2), g: c => shade(c, -0.25), c: c => shade(c, 0.05),
-}
-
 /**
  * The big crab in `pose`, its top-left at `x, y`, `u` units a pixel, painted by the colors of the
- * notes it has landed on, oldest first. With `loop` it breathes a little and blinks now and then.
+ * notes it has landed on, oldest first, place by place as the small crab is. With `loop` it breathes a
+ * little and blinks now and then, and what it holds bobs out of step with it.
  */
 export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: string[], loop?: Clock): string {
-  const start = startPalette()
-  const painted = new Map<string, string>()
-  landed.forEach((color, k) => {
-    const slot = BIG_SLOTS[k % BIG_SLOTS.length]!
-    painted.set(slot, SLOT_PAINT[slot](color))
-  })
-  const of = (slot: string, plain: string) => painted.get(slot) ?? plain
-  const cap = of('c', start.cap)
-  const leg = start.leg
+  const p = soaked(landed)
   const colors: Record<string, string> = {
-    c: cap, d: shade(cap, -0.22), w: of('w', start.spot), g: of('g', start.gill), b: CLAUDE, u: shade(CLAUDE, -0.18),
-    e: GROUND, l: leg, p: CREAM, i: '#8d94a8', t: start.gill, m: '#c3c9da', h: '#ffffff', q: CREAM,
-    1: of('1', CLAUDE),
-    5: of('5', leg), 6: of('6', leg), 7: of('7', leg), 8: of('8', leg),
-    a: of('a', CLAUDE), r: of('r', CLAUDE),
+    c: p.cap, d: shade(p.cap, -0.22), w: p.spot, g: p.gill, b: p.body, u: shade(p.body, -0.18),
+    e: GROUND, l: startPalette().legs[0], p: CREAM, i: '#8d94a8', t: startPalette().gill, m: '#c3c9da', h: '#ffffff', q: CREAM,
+    1: p.speck, 5: p.legs[0], 6: p.legs[1], 7: p.legs[2], 8: p.legs[3], a: p.armL, r: p.armR,
   }
   const keys = Object.keys(colors)
-  const { solid, glass } = poseArt(pose)
-  const ground: Bits = new Map()
-  const bits: Bits = new Map()
+  const palette = [GROUND, ...keys.map(k => colors[k]!)]
+  const { solid, glass, under } = poseArt(pose)
+  // The crab, and what it holds: each with its own dark edge, so the held thing reads apart.
+  const parts = { crab: { ground: new Map() as Bits, bits: new Map() as Bits }, held: { ground: new Map() as Bits, bits: new Map() as Bits } }
   const lids: Bits = new Map()
-  const panes: Bits = new Map()
   const lid = keys.indexOf('b') + 1
   solid.forEach((row, j) =>
     [...row].forEach((ch, i) => {
       if (ch === '.') return
-      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) set(ground, i + dx, j + dy, 0)
-      set(bits, i + 1, j + 1, keys.indexOf(ch) + 1)
-      if (ch === 'e' && glass[j]![i] !== 'o') set(lids, i + 1, j + 1, lid)
+      const isHeld = HELD.includes(ch)
+      const part = isHeld ? parts.held : parts.crab
+      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) set(part.ground, i + dx, j + dy, 0)
+      set(part.bits, i + 1, j + 1, keys.indexOf(ch) + 1)
+      const below = under[j]![i]!
+      if (isHeld && below !== '.') {
+        for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) set(parts.crab.ground, i + dx, j + dy, 0)
+        set(parts.crab.bits, i + 1, j + 1, keys.indexOf(below) + 1)
+      }
+      if (ch === 'e') set(lids, i + 1, j + 1, lid)
     }),
   )
+  const panes: Bits = new Map()
   glass.forEach((row, j) => [...row].forEach((ch, i) => ch === 'o' && set(panes, i + 1, j + 1, 0)))
-  const palette = [GROUND, ...keys.map(k => colors[k]!)]
-  const all = new Map([...ground, ...bits])
-  const body = paint(all, palette, x - u, y - u, u) + paint(panes, ['#bfe6ff'], x - u, y - u, u, [0.42])
-  if (!loop) return body
-  const shut = `<g opacity="0">${paint(lids, palette, x - u, y - u, u)}<animate attributeName="opacity" calcMode="discrete" values="0;0;0;0;0;0;0;0;0;1" ${loop(5.2, 2.1)}/></g>`
-  const breathe = `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;0 ${r1(-u / 2)};0 0;0 0" ${loop(2.6)}/>`
-  return `<g>${breathe}${body}${shut}</g>`
+  // The held thing's dark edge stops at the crab, so it never cuts into a claw or the cap.
+  for (const key of parts.crab.bits.keys()) parts.held.ground.delete(key)
+  const draw = (part: { ground: Bits; bits: Bits }) => paint(new Map([...part.ground, ...part.bits]), palette, x - u, y - u, u)
+  const body = draw(parts.crab)
+  const held = parts.held.bits.size ? draw(parts.held) + paint(panes, ['#bfe6ff'], x - u, y - u, u, [panes.size ? 0.22 : 0]) : ''
+  const shut = loop
+    ? `<g opacity="0">${paint(lids, palette, x - u, y - u, u)}<animate attributeName="opacity" calcMode="discrete" values="0;0;0;0;0;0;0;0;0;1" ${loop(5.2, 2.1)}/></g>`
+    : ''
+  // A slow, eased breath up and down; what it holds follows a little behind, so it reads as held.
+  const ease = '.45 0 .55 1'
+  const rise = (lift: number, offset: number) =>
+    loop
+      ? `<animateTransform attributeName="transform" type="translate" calcMode="spline" keyTimes="0;.5;1" keySplines="${ease};${ease}" values="0 0;0 ${r1(-lift)};0 0" ${loop(2.8, offset)}/>`
+      : ''
+  const crabRise = rise(u * 0.5, 0)
+  const heldRise = rise(u * 0.6, 2.2)
+  // Through a lens: the crab under it, larger, seen only through the glass. The glass moves with
+  // the lens and the view with the crab, so the eye slides about inside the lens as they bob.
+  let lens = ''
+  if (panes.size) {
+    const cells = [...panes.keys()].map(key => ({ i: (key % 4096) - 1, j: Math.floor(key / 4096) - 1 }))
+    const [left, right] = [Math.min(...cells.map(c => c.i)), Math.max(...cells.map(c => c.i)) + 1]
+    const [top, bottom] = [Math.min(...cells.map(c => c.j)), Math.max(...cells.map(c => c.j)) + 1]
+    const cx = x + ((left + right) / 2) * u
+    const cy = y + ((top + bottom) / 2) * u
+    const id = `lens${++lensCount}`
+    const glassShape = cells.map(c => `M${r1(x + c.i * u)} ${r1(y + c.j * u)}h${r1(u)}v${r1(u)}h${r1(-u)}z`).join('')
+    lens =
+      `<clipPath id="${id}"><path d="${glassShape}">${heldRise}</path></clipPath>` +
+      `<g clip-path="url(#${id})"><g transform="translate(${r1(cx)} ${r1(cy)}) scale(1.5) translate(${r1(-cx)} ${r1(-cy)})"><g>${crabRise}${body}${shut}</g></g></g>`
+  }
+  return `<g>${crabRise}${body}${shut}</g>${lens}` + (held ? `<g>${heldRise}${held}</g>` : '')
 }
+let lensCount = 0

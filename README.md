@@ -21,10 +21,10 @@ repositories. It is a separate add-on: Myco Notes stays agent-neutral and does n
 
 The layout follows the pane: tall, short, narrow or wide. A narrow pane shortens two tab names to **Look** and **Log**.
 
-Where a tab leaves room under its list, the fungi crab stands there, bigger. Each note it lands on paints one more
-place on it, spread around: a splotch on a leg, patches on its body, the cap's spots, an arm, the gills, the cap; past
-the last place the newest notes paint over the oldest. Its pose follows the tab: reading a book under **Used**, with a magnifying glass under **To look at**, with a quill and scroll under
-**Changes**, and holding up a wrench under **Tools**. Not in a terminal.
+Where a tab leaves room under its list, the fungi crab stands there, bigger, painted like the crab on the map (a splotch
+on each leg, patches on its body). Its pose follows the tab: reading a book under **Used**, with a magnifying glass under
+**To look at** (the lens magnifies the eye under it), with a quill and scroll under **Changes**, and holding up a wrench
+under **Tools**. It breathes slowly, and what it holds bobs a moment behind it. Not in a terminal.
 
 ## You need
 - A Claude Code version with mods (built on 2.1.33x).
@@ -59,8 +59,10 @@ A pixel sponge, the fruiting body of the mycelium, frames the map and, thinner, 
 spore drifts now and then. While Claude works, buds and small mushrooms come up around the map and spores go to the note
 in use; they draw back when the turn ends. A small Claude crab in a mushroom cap starts in the middle of the map, Claude
 orange. While Claude works it stays put and bobs; when the turn ends it walks to that turn's notes in the order they
-were first used, and waits on the last one. Each note it lands on paints one part of it in that note's color (the cap's
-spots, the speckles on its body, the gills, the legs, then the cap) while its body stays orange: it soaks up what it read.
+were first used, and waits on the last one. Each note it lands on paints the next place on it in that note's color,
+spread around: a leg, its body's speckles, the cap's spots, the next leg, an arm, the next leg, the gills, the last leg,
+the other arm, then the cap; past the last place the newest paint over the oldest. Its body stays orange: it soaks up
+what it read.
 `motion: still` stops all of it. A very small pane leaves the frame out. Text cut short with … shows in full when the
 pointer rests on it (desktop app).
 

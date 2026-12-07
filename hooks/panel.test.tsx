@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { LIMIT, ZOOM, areasOf, buildGraph, crabColors, crabLook, draw, layoutDots, pick, seat, strandsOf, legsOf, route, settleAt, tipsOf } from './graph'
-import { BIG_SLOTS, POSES, bigCrab, poseArt, shade, soaked, startPalette } from './pixel'
+import { PLACES, POSES, bigCrab, poseArt, shade, soaked, startPalette } from './pixel'
 import { cells } from './cells'
 import { brief, changePages, drawBuddy, drawChanges, wrap, drawLook, drawStrip, drawUsed, lookPages, usedPages } from './tables'
 import { addUse, ago, askOf, commitsOf, fixRequest, freshness, searchHits, changedPaths, gitItems, layout, noteOf, notesInCommand, parseLint, rows, unsorted } from './notes'
@@ -187,15 +187,18 @@ test('the colony reads links and areas, and draws', () => {
   const orangeCap = `stroke="${shade('#d97757', 0.28)}"`
   expect(draw(graph, { ...scene, used: [] })).toContain(orangeCap)
   expect(soaked([]).cap).toBe(shade('#d97757', 0.28))
-  // Five landings take over spots, speckles, gills, legs and cap; the sixth starts again at the spots.
-  const six = soaked(['#111111', '#222222', '#333333', '#444444', '#555555', '#666666'])
-  expect(six.speck).toBe('#222222')
-  expect(six.spot).toBe(shade('#666666', 0.2))
-  expect(six.body).toBe('#d97757')
-  // Landing on a note paints its spots in that note's color; the cap stays orange until later landings.
+  // Each landing paints the next place, spread over the crab: one leg at a time, never all four;
+  // past the last place, the newest paints over the oldest.
+  const some = soaked(['#111111', '#222222', '#333333', '#444444'])
+  expect(some.legs).toEqual(['#111111', '#444444', '#d97757', '#d97757'])
+  expect(some.speck).toBe('#222222')
+  expect(some.spot).toBe(shade('#333333', 0.2))
+  expect(some.body).toBe('#d97757')
+  expect(soaked([...Array.from({ length: PLACES }, () => '#111111'), '#999999']).legs[0]).toBe('#999999')
+  // Landing on a note paints its first leg in that note's color; the cap stays orange until later landings.
   const landed = draw(graph, { ...scene, steps: [{ to: 'n/b.md', at: -9000 }] })
   expect(landed).toContain(orangeCap)
-  expect(landed).toContain(`stroke="${shade(areasOf(graph)[0]!.color, 0.2)}"`)
+  expect(landed).toContain(`stroke="${areasOf(graph)[0]!.color}"`)
   // While Claude works the crab stays put and bobs; a walk planned for after the turn is one path,
   // with a crab in each note's colors taking over as it sets off.
   const busy = draw(graph, { ...scene, steps: [{ to: 'n/a.md', at: -5000 }] })
@@ -432,9 +435,9 @@ test('the terminal map is half-block cells with the sponge, the notes and the mi
   const all = rows.flat()
   // The sponge's coral, and the crab waiting in the middle in Claude orange.
   expect(all.some(run => run.color === '#d97757' || run.backgroundColor === '#d97757')).toBe(true)
-  // Once it has walked to b, its spots take b's area color.
+  // Once it has walked to b, its first leg takes b's area color.
   const walked = cells(graph, { ...scene, steps: [{ to: 'n/b.md', at: -9000 }] }).flat()
-  const spot = shade(areasOf(graph).find(area => area.name === 'Net')!.color, 0.2)
+  const spot = areasOf(graph).find(area => area.name === 'Net')!.color
   expect(walked.some(run => run.color === spot || run.backgroundColor === spot)).toBe(true)
 })
 
@@ -450,7 +453,7 @@ test('the big crab fills spare room in a pose of each tab, painted by the notes 
   expect(drawBuddy('used', [], 400, 260, true)!.source.includes('<animate')).toBe(false)
   // The first note splotches a leg; the newest paint over the oldest once every place is taken.
   expect(bigCrab(0, 0, 4, 'look', ['#123456']).includes('#123456')).toBe(true)
-  const many = BIG_SLOTS.map((_, k) => `#0000${k.toString(16).padStart(2, '0')}`)
+  const many = Array.from({ length: PLACES }, (_, k) => `#0000${k.toString(16).padStart(2, "0")}`)
   expect(bigCrab(0, 0, 4, 'look', [...many, '#abcdef']).includes('#000000')).toBe(false)
   expect(bigCrab(0, 0, 4, 'look', [...many, '#abcdef']).includes('#abcdef')).toBe(true)
   const graph = buildGraph({ 'a.md': '---\narea: one\n---\n', 'b.md': '---\narea: two\n---\n' })
