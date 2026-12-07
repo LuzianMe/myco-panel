@@ -539,7 +539,11 @@ export const register: Register = (on, options) => {
       const { Svg } = $.ui.resolve(e)
       // Rows left for the drawing once the lines above it have theirs.
       // Never taller than the pane, so nothing needs scrolling: the tabs take two rows, a problem line one more.
-      const height = Math.max(160, (rows - (status?.problem ? 3 : 2)) * ROW_PX - 8)
+      // A narrow pane wraps the tabs onto a second line: about 8 px a letter and 34 more for each tab's padding and
+      // gap, then the refresh button.
+      const tabsPx = Object.values(tabNames).reduce((sum, one) => sum + one.length * 8 + 34, 0) + 34
+      const wrapped = tabsPx > width + 24 ? 2 : 0
+      const height = Math.max(160, (rows - (status?.problem ? 3 : 2) - wrapped) * ROW_PX - 8)
       const steps = await read($, crabAtom)
       await read($, settledAtom)
       // Once the walk has ended, one more drawing with the crab at rest: if the app shows a drawing

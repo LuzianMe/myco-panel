@@ -817,27 +817,24 @@ function drawAt(graph: Graph, scene: Scene, coarse: number): string {
   const block = lines ? 20 + lines * 17 : 0
   // Only as many lines as there are earlier notes: an empty line is wasted room.
   const fits = (room: number, most: number) => Math.max(0, Math.min(most, scene.used.length - 1, Math.floor(room / 19)))
-  if (W >= 440 && (H < 430 || W > H * 1.45)) {
+  // Wide enough for three: the colony square at the left, the notes in the middle, the big crab at the right.
+  const crabU = crabFit(W * 0.28, H - 24)
+  const crabW = crabU >= 3 ? (BIG.cols + 2) * crabU + 8 : 0
+  const square = Math.min(H - 24, W - 24 - crabW - 240)
+  const isThree = W >= 440 && W >= H * 1.15 && crabW > 0 && square >= 300
+  if (W >= 440 && (H < 430 || W > H * 1.45 || isThree)) {
     // Side by side: the colony left; the story, the notes before it and the counts right.
-    // A pane wide enough splits in three: the colony kept square, the notes in the middle, the big crab at the right.
-    const square = H - 24
-    const spare = W - square - 12 - 210 - 12
-    const u = spare >= 150 ? crabFit(spare, square) : 0
-    const crabW = u >= 3 ? (BIG.cols + 2) * u + 8 : 0
-    const side = crabW
-      ? Math.round(W - square - 12 - crabW - 12)
-      : Math.round(Math.max(210, Math.min(330, W * 0.4)))
-    // The notes take all the room between the colony and the crab.
-    const x = crabW ? square + 12 : W - side
+    const side = isThree ? W - square - 24 - crabW : Math.round(Math.max(210, Math.min(330, W * 0.4)))
+    const x = isThree ? square + 12 : W - side
     const card = H >= 200 ? 84 : 70
     const shown = fits(H - 28 - card - 6 - 24, 4)
     out += story(graph, scene, { x, y: 28, w: side, h: card })
     out += recent(graph, scene, { x, y: 28 + card + 4, w: side, h: shown * 19 }, shown)
     const below = 28 + card + 8 + shown * 19
     if (block && H - below - 24 >= block) out += changed(scene, { x, y: below, w: side, h: block })
-    if (crabW) {
+    if (isThree) {
       out += colony(graph, scene, { x: 0, y: 24, w: square, h: square }, coarse)
-      out += idleCrab(graph, scene, { x: W - crabW, y: 24, w: crabW, h: square })
+      out += idleCrab(graph, scene, { x: W - crabW, y: 24, w: crabW, h: H - 24 })
     } else out += grown(graph, scene, { x: 0, y: 24, w: x - 12, h: H - 24 }, coarse)
     out += totals(scene, x + 6, H - 7)
   } else if (W >= 300 && H < 440) {
