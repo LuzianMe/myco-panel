@@ -1,9 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { LIMIT, ZOOM, areasOf, buildGraph, draw, layoutDots, pick, seat, strandsOf, legsOf, route, settleAt, tipsOf } from './graph'
-import { shade, soaked } from './pixel'
+import { LIMIT, ZOOM, areasOf, buildGraph, crabLook, draw, layoutDots, pick, seat, strandsOf, legsOf, route, settleAt, tipsOf } from './graph'
+import { POSES, poseArt, shade, soaked, startPalette } from './pixel'
 import { cells } from './cells'
-import { brief, changePages, drawChanges, wrap, drawLook, drawStrip, drawUsed, lookPages, usedPages } from './tables'
+import { brief, changePages, drawBuddy, drawChanges, wrap, drawLook, drawStrip, drawUsed, lookPages, usedPages } from './tables'
 import { addUse, ago, askOf, commitsOf, fixRequest, freshness, searchHits, changedPaths, gitItems, layout, noteOf, notesInCommand, parseLint, rows, unsorted } from './notes'
 
 const LAY = layout('/home/u/lab', 'MYCO_DIR=myco-notes\n# NOTES_DIR=x\nTOOLS_DIR="myco-notes/tools"\n')
@@ -436,4 +436,22 @@ test('the terminal map is half-block cells with the sponge, the notes and the mi
   const walked = cells(graph, { ...scene, steps: [{ to: 'n/b.md', at: -9000 }] }).flat()
   const spot = shade(areasOf(graph).find(area => area.name === 'Net')!.color, 0.2)
   expect(walked.some(run => run.color === spot || run.backgroundColor === spot)).toBe(true)
+})
+
+test('the big crab fills spare room in a pose of each tab, in the colors it soaked up', () => {
+  for (const pose of Object.keys(POSES) as (keyof typeof POSES)[]) {
+    const art = poseArt(pose)
+    expect(art.solid.every(row => row.length === art.solid[0]!.length)).toBe(true)
+    const sheet = drawBuddy(pose, startPalette(), 400, 260)!
+    expect(sheet.height <= 260).toBe(true)
+    expect(sheet.source.length < LIMIT).toBe(true)
+  }
+  expect(drawBuddy('used', startPalette(), 400, 60)).toBe(undefined)
+  expect(drawBuddy('used', startPalette(), 400, 260, true)!.source.includes('<animate')).toBe(false)
+  const graph = buildGraph({ 'a.md': '---\narea: one\n---\n', 'b.md': '---\narea: two\n---\n' })
+  const color = areasOf(graph).find(area => area.name === 'two')!.color
+  // Landed on b long ago; a note used just now is not yet reached.
+  const look = crabLook(graph, [{ to: 'b.md', at: 0 }, { to: 'a.md', at: 9_999 }], 10_000)
+  expect(look).toEqual(soaked([color]))
+  expect(crabLook(graph, [], 0)).toEqual(startPalette())
 })

@@ -25,8 +25,9 @@ import {
   type Layout,
 } from './notes'
 import { cells } from './cells'
-import { areasOf, buildGraph, draw, PALETTE, settleAt, tipsOf, type Step } from './graph'
-import { changePages, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
+import { areasOf, buildGraph, crabLook, draw, PALETTE, settleAt, tipsOf, type Step } from './graph'
+import { changePages, drawBuddy, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
+import { startPalette } from './pixel'
 
 const PANE = 'myco-panel'
 const CONF = '.myco-notes.conf'
@@ -675,9 +676,12 @@ export const register: Register = (on, options) => {
     const shownLook = lookBook[at] ?? []
     const shownChanges = changeBook[at] ?? []
     let history = null
+    // How tall what a tab shows already is, in pane pixels, so the big crab only takes room that is left over.
+    let taken = 0
     if (view === 'changes' && e.surface !== 'terminal' && shownChanges.length > 0) {
       const { Svg } = $.ui.resolve(e)
       const sheet = drawChanges(shownChanges, changeWidth, isStill)
+      taken += sheet.height
       history = (
         <Svg
           width={changeWidth}
@@ -694,6 +698,7 @@ export const register: Register = (on, options) => {
       // A table much wider than this puts its two columns too far apart.
       const tableWidth = Math.min(width, 720)
       const sheet = view === 'used' ? drawUsed(shownUsed, tableWidth, isStill) : drawLook(shownLook, tableWidth, isStill)
+      taken += sheet.height
       table = (
         <Svg
           width={tableWidth}
@@ -732,6 +737,25 @@ export const register: Register = (on, options) => {
       const stripWidth = Math.min(width, 720)
       const sheet = drawStrip(stripWidth)
       strip = <Svg width={stripWidth} height={sheet.height} source={sheet.source} alt="" />
+    }
+    // In the room left under a tab: the crab, bigger, in a pose of that tab, in the colors it has soaked up from the notes.
+    let buddy = null
+    if (e.surface !== 'terminal' && view !== 'map') {
+      const { Svg } = $.ui.resolve(e)
+      // The tabs and their gap, a problem line, and a little to spare so nothing needs scrolling.
+      taken += 40 + (status?.problem ? ROW_PX : 0) + 30
+      if (view === 'used' && used.length === 0) taken += ROW_PX
+      if (view === 'look' && lines.length === 0) taken += ROW_PX
+      if (view === 'changes') taken += (saved ? ROW_PX : 0) + (changes.length === 0 ? ROW_PX : 0)
+      if (view !== 'links' && (pages > 1 || (view === 'look' && toLookAt > 0))) taken += 40
+      // Tools: two strips, two headings, a row per upkeep button, and the map's lines.
+      if (view === 'links') taken += 2 * 30 + 2 * ROW_PX + 2 * 14 + CHORES.length * 30 + (mapUrl ? 120 : 50)
+      const steps = await read($, crabAtom)
+      await read($, settledAtom)
+      const look = graph ? crabLook(graph, steps, now) : startPalette()
+      const pose = view === 'changes' ? 'changes' : view
+      const sheet = drawBuddy(pose, look, Math.min(width, 720), Math.min(360, rows * ROW_PX - taken), isStill)
+      if (sheet) buddy = <Svg width={Math.min(width, 720)} height={sheet.height} source={sheet.source} alt="" />
     }
     const show = (next: 'map' | 'used' | 'look' | 'changes' | 'links') => async () => {
       await update($, pageAtom, () => 0)
@@ -874,6 +898,7 @@ export const register: Register = (on, options) => {
             )}
           </Box>
         )}
+        {buddy}
       </Box>
     )
   })

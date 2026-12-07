@@ -21,6 +21,10 @@ repositories. It is a separate add-on: Myco Notes stays agent-neutral and does n
 
 The layout follows the pane: tall, short, narrow or wide. A narrow pane shortens two tab names to **Look** and **Log**.
 
+Where a tab leaves room under its list, the fungi crab stands there, bigger, in the colors it has soaked up from
+the notes: reading a book under **Used**, with a magnifying glass under **To look at**, with a quill and scroll under
+**Changes**, and holding up a wrench under **Tools**. Not in a terminal.
+
 ## You need
 - A Claude Code version with mods (built on 2.1.33x).
 - The [myco-notes](https://github.com/LuzianMe/myco-notes) plugin, and a repository set up with it.

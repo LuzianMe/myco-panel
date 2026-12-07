@@ -567,3 +567,141 @@ export function settling(frame: Frame, w: number, h: number, since: number): str
     )
     .join('')
 }
+
+// ── The big crab: the same fungi crab, larger, for the empty room under a tab's list. ──
+// c cap, d cap's shaded rim, w spot, g gills, b body, u body's shaded foot, x speck, e eye, l leg,
+// p paper, i ink, t cover or roller, m metal, h glint, q quill, o glass (seen through).
+const BIG_BASE = [
+  '.....ccccccwwc.....',
+  '...cccwwccccwwccc..',
+  '..ccwwwccccccccccc.',
+  '.cccwwccccccccwwccc',
+  'cccccccccwcccwwcccc',
+  'dddcdddddddddddddcd',
+  '..ggggggggggggggg..',
+  '...bbbbbbbbbbbbb...',
+  '...bbxbbbbbbbbxb...',
+  '...bbbbbbbbbbbbb...',
+  '...bbbbbbbbbbbbb...',
+  '...bbbbbbbbbbbbb...',
+  '...bbbbbbxbbbbbb...',
+  '...bbbbbbbbbbbbb...',
+  '...uuuuuuuuuuuuu...',
+  '...ll.ll...ll.ll...',
+  '...ll.ll...ll.ll...',
+  '...ll.ll...ll.ll...',
+]
+/** Where the body sits on the pose's canvas, and the canvas size. */
+const BIG_AT = { row: 4, col: 6 }
+const BIG_SIZE = { rows: 23, cols: 31 }
+type Layer = { row: number; col: number; art: string[] }
+const eyes = (row: number, left: number, right = left + 6): Layer[] => [
+  { row, col: left, art: ['ee', 'ee', 'ee'] },
+  { row, col: right, art: ['ee', 'ee', 'ee'] },
+]
+const arm = (row: number, col: number): Layer => ({ row, col, art: ['bbb', 'bbb'] })
+
+/** One pose a tab: reading what was used, looking things over, writing the log, at work with the tools. */
+export const POSES = {
+  used: [
+    ...eyes(14, 11),
+    { row: 16, col: 6, art: ['bb.............bb', 'bbppppppptppppppbb', '.bpiiiiiptpiiiiipb', '..ppppppptppppppp', '..piiiiiptpiiiip.', '..tttttttttttttt.'] },
+  ],
+  look: [
+    ...eyes(13, 10, 17),
+    arm(14, 6),
+    {
+      row: 9,
+      col: 14,
+      art: [
+        '..mmmmm..',
+        '.mhoooom.',
+        'mhoooooom',
+        'mooeeooom',
+        'mooeeooom',
+        'mooeeooom',
+        'mooooooom',
+        '.mooooom.',
+        '..mmmmmt.',
+        '........tt',
+        '.......bbt',
+        '.......bbb',
+      ],
+    },
+  ],
+  changes: [
+    ...eyes(13, 10),
+    { row: 11, col: 0, art: ['ttttttt', '.ppppp.', '.piiip.', '.ppppp.', '.piiiibbb', '.pppppbbb', '.piiip.', '.ppppp.', '.piip..', '.ppppp.', 'ttttttt'] },
+    { row: 9, col: 23, art: ['.....qq', '....qqq', '...qqq.', '..qqq..', '.qq....', 'bqb....', 'bbb....', 'bb.....'] },
+  ],
+  links: [
+    ...eyes(13, 12),
+    arm(14, 6),
+    {
+      row: 0,
+      col: 23,
+      art: ['..mm.mm', '..mm.mm', '..mmmmm', '...mmm.', '....m..', '....m..', '....m..', '...bbb.', '..bbbb.', '.bbb...', '.bb....', 'bb.....', 'bb.....', 'b......', 'b......'],
+    },
+    { row: 1, col: 30, art: ['h'] },
+    { row: 3, col: 21, art: ['h'] },
+  ],
+} satisfies Record<string, Layer[]>
+export type Pose = keyof typeof POSES
+
+/** The pose as rows of letters, every layer laid over the base. Glass keeps what is under it apart. */
+export function poseArt(pose: Pose): { solid: string[]; glass: string[] } {
+  const solid = Array.from({ length: BIG_SIZE.rows }, () => [...'.'.repeat(BIG_SIZE.cols)])
+  const glass = Array.from({ length: BIG_SIZE.rows }, () => [...'.'.repeat(BIG_SIZE.cols)])
+  const lay = (layer: Layer) =>
+    layer.art.forEach((line, j) =>
+      [...line].forEach((ch, i) => {
+        const row = layer.row + j
+        const col = layer.col + i
+        if (ch === '.' || row >= BIG_SIZE.rows || col >= BIG_SIZE.cols) return
+        if (ch === 'o') glass[row]![col] = 'o'
+        else solid[row]![col] = ch
+      }),
+    )
+  lay({ ...BIG_AT, art: BIG_BASE })
+  // The plain eyes and arms belong to the body; a pose brings its own.
+  POSES[pose].forEach(lay)
+  return { solid: solid.map(row => row.join('')), glass: glass.map(row => row.join('')) }
+}
+
+/** The big crab's width and height in pixels, before scaling. */
+export const BIG = BIG_SIZE
+
+/**
+ * The big crab in `pose`, its top-left at `x, y`, `u` units a pixel, in `look`'s colors.
+ * Not still: it breathes a little and blinks now and then.
+ */
+export function bigCrab(x: number, y: number, u: number, pose: Pose, look: Palette, loop?: Clock): string {
+  const p = look
+  const colors: Record<string, string> = {
+    c: p.cap, d: shade(p.cap, -0.22), w: p.spot, g: p.gill, b: p.body, u: shade(p.body, -0.18), x: p.speck,
+    e: GROUND, l: p.leg, p: CREAM, i: '#8d94a8', t: p.gill, m: '#c3c9da', h: '#ffffff', q: p.spot,
+  }
+  const keys = Object.keys(colors)
+  const { solid, glass } = poseArt(pose)
+  const ground: Bits = new Map()
+  const bits: Bits = new Map()
+  const lids: Bits = new Map()
+  const panes: Bits = new Map()
+  const lid = keys.indexOf('b') + 1
+  solid.forEach((row, j) =>
+    [...row].forEach((ch, i) => {
+      if (ch === '.') return
+      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) set(ground, i + dx, j + dy, 0)
+      set(bits, i + 1, j + 1, keys.indexOf(ch) + 1)
+      if (ch === 'e' && glass[j]![i] !== 'o') set(lids, i + 1, j + 1, lid)
+    }),
+  )
+  glass.forEach((row, j) => [...row].forEach((ch, i) => ch === 'o' && set(panes, i + 1, j + 1, 0)))
+  const palette = [GROUND, ...keys.map(k => colors[k]!)]
+  const all = new Map([...ground, ...bits])
+  const body = paint(all, palette, x - u, y - u, u) + paint(panes, ['#bfe6ff'], x - u, y - u, u, [0.42])
+  if (!loop) return body
+  const shut = `<g opacity="0">${paint(lids, palette, x - u, y - u, u)}<animate attributeName="opacity" calcMode="discrete" values="0;0;0;0;0;0;0;0;0;1" ${loop(5.2, 2.1)}/></g>`
+  const breathe = `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;0 ${r1(-u / 2)};0 0;0 0" ${loop(2.6)}/>`
+  return `<g>${breathe}${body}${shut}</g>`
+}

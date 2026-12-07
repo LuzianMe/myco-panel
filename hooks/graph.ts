@@ -1,7 +1,7 @@
 // Pure: reads links and areas out of note texts, picks what to draw, draws the SVG.
 import type { Graph, GraphNote, Used } from '../types'
 import {
-  CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, rooted, settling, shade, spell,
+  CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, type Palette, rooted, settling, shade, spell,
   spellWidth, sponge, trace, type Bits,
 } from './pixel'
 
@@ -571,6 +571,27 @@ export function legsOf(steps: Step[], spot: (path: string) => Dot | undefined): 
     here = to
   }
   return legs
+}
+
+/**
+ * The colors the crab has soaked up by `now`: the notes it has surely landed on, as the map walks them
+ * (a note again straight after itself is no new landing). Used where the map is not drawn.
+ */
+export function crabLook(graph: Graph, steps: Step[], now: number): Palette {
+  const areas = areasOf(graph)
+  const colorOf = (area: string) => (areas.find(one => one.name === area) ?? areas.find(one => one.name === 'other'))?.color ?? PALETTE[0]!
+  const landed: string[] = []
+  let here = ''
+  let free = -Infinity
+  for (const step of steps) {
+    const note = graph.notes.find(one => one.path === step.to)
+    if (!note || step.to === here) continue
+    free = Math.max(step.at, free) + STEP[1] * 1000
+    if (free > now) break
+    landed.push(colorOf(note.area))
+    here = step.to
+  }
+  return soaked(landed)
 }
 
 /** A time by which every walk in `steps` has surely ended, whatever the distances: when to draw the crab at rest. */
