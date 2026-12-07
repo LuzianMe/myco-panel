@@ -2,7 +2,7 @@
 import type { Graph, GraphNote, Used } from '../types'
 import {
   BIG, bigCrabWalk, CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, type Palette, rooted, settling, shade, spell,
-  spellWidth, sponge, trace, type Bits,
+  spellWidth, sponge, trace, type Bits, type Motion,
 } from './pixel'
 
 export const PALETTE = ['#a6ec6c', '#3fd6b8', '#ff9a3c', '#c79bff', '#ff6f86', '#e8df7a', '#5ec8ff', '#f27fd0']
@@ -177,6 +177,8 @@ export function layoutDots(graph: Graph, extra: string[]): Map<number, Dot> {
 
 export type Scene = {
   used: Used[]
+  /** What Claude is doing while it works, for the big crab's pose; at rest it idles. */
+  activity?: Motion
   /** Notes touched in the current turn, in the order first touched. */
   trail: string[]
   isRunning: boolean
@@ -335,6 +337,9 @@ function framed(scene: Scene, area: Box, active: Dot | undefined, loop: (seconds
  * The colony in `area`, kept square when the area is much wider or taller than it is, with the big
  * crab at rest in the room left beside or below it.
  */
+/** The big crab's pose for what Claude is doing. */
+export const WORKING = { thinking: 'think', reading: 'used', searching: 'look', editing: 'changes', shell: 'links' } as const
+
 const crabFit = (w: number, h: number) => Math.min(10, Math.floor(Math.min((w - 8) / (BIG.cols + 6), (h - 8) / (BIG.rows + 2))))
 
 /** The big crab at rest, in idle, standing on the floor of `area` (bottom right). */
@@ -345,7 +350,9 @@ function idleCrab(graph: Graph, scene: Scene, area: Box): string {
   const now = scene.now
   const loop = scene.isStill ? undefined : (seconds: number, offset = 0) => `begin="-${n((now / 1000 + offset) % seconds)}s" dur="${seconds}s" repeatCount="indefinite"`
   const timeline = crabTimeline(graph, scene.steps ?? [], now)
-  return bigCrabWalk(area.x + area.w - cw + u, area.y + area.h - ch - 4, u, 'idle', timeline, loop, 'calm')
+  const doing = scene.isRunning && scene.activity ? scene.activity : undefined
+  const pose = doing && doing in WORKING ? WORKING[doing as keyof typeof WORKING] : 'idle'
+  return bigCrabWalk(Math.round(area.x + area.w - cw - u), Math.round(area.y + area.h - ch - 4), u, pose, timeline, loop, doing ?? 'calm')
 }
 
 /**

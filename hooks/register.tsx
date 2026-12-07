@@ -25,7 +25,7 @@ import {
   type Layout,
 } from './notes'
 import { cells } from './cells'
-import { areasOf, buildGraph, crabTimeline, draw, PALETTE, settleAt, tipsOf, type Step } from './graph'
+import { areasOf, buildGraph, crabTimeline, draw, PALETTE, settleAt, tipsOf, WORKING, type Step } from './graph'
 import { changePages, drawBuddy, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
 const PANE = 'myco-panel'
@@ -555,7 +555,8 @@ export const register: Register = (on, options) => {
       }
       // While the crab walks, the same drawing stays: each new one restarts the walk from a moment
       // ago and the crab steps back. What changed meanwhile shows when it stops.
-      const shape = `${width}x${height} ${isRunning}`
+      const activity = isRunning ? await read($, activityAtom) : 'thinking'
+      const shape = `${width}x${height} ${isRunning} ${activity}`
       const isWalking = !isStill && rest > now
       const map =
         isWalking && held?.until === rest && held.shape === shape
@@ -565,6 +566,7 @@ export const register: Register = (on, options) => {
             used,
             trail,
             isRunning,
+            activity,
             isStill,
             endedAt: endedAt || undefined,
             width,
@@ -780,7 +782,7 @@ export const register: Register = (on, options) => {
       // While Claude works, the pose of what it is doing, thinking included; at rest the tab's own pose.
       const activity = isRunning ? await read($, activityAtom) : 'thinking'
       const pose = isRunning
-        ? ({ thinking: 'think', reading: 'used', searching: 'look', editing: 'changes', shell: 'links' } as const)[activity]
+        ? WORKING[activity]
         : view === 'changes'
           ? 'changes'
           : view
