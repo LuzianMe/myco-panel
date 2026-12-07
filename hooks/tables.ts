@@ -1,7 +1,7 @@
 // Pure: the "Used" and "To look at" pages as drawn tables. One SVG unit is one pane pixel.
 import { INK, LIMIT, SOFT, cut, esc, heading, n, tip, words } from './graph'
 import { COLORS, type Row } from './notes'
-import { BIG, LIGHT, bigCrab, card, cluster, idle, rooted, sponge, spellWidth, steps, type Pose } from './pixel'
+import { BIG, LIGHT, bigCrabWalk, card, type Motion, cluster, idle, rooted, sponge, spellWidth, steps, type Pose } from './pixel'
 
 export type Entry = { name: string; color: string; pill: string; isEdited: boolean; ask: string; why: string }
 export type Sheet = { source: string; height: number }
@@ -243,13 +243,26 @@ export function drawChanges(changes: Change[], whole: number, isStill = false): 
 }
 
 /** The big crab for the room left under a tab, or nothing when the room is too small for it. */
-export function drawBuddy(pose: Pose, landed: string[], width: number, room: number, isStill = false): Sheet | undefined {
+export function drawBuddy(
+  pose: Pose,
+  timeline: { t: number; landed: string[] }[],
+  width: number,
+  room: number,
+  isStill = false,
+  motion: Motion = 'calm',
+): Sheet | undefined {
   // Whole pane pixels to a crab pixel, so the edges stay crisp; never so big that it crowds the list.
-  const u = Math.min(10, Math.floor(Math.min((room - 8) / (BIG.rows + 2), (width - 8) / (BIG.cols + 2))))
+  const u = Math.min(10, Math.floor(Math.min((room - 8) / (BIG.rows + 2), (width - 8) / (BIG.cols + 6))))
   if (u < 3) return undefined
   const w = (BIG.cols + 2) * u
   const height = (BIG.rows + 2) * u + 4
   const loop = isStill ? undefined : (seconds: number, offset = 0) => `begin="-${n(offset % seconds)}s" dur="${seconds}s" repeatCount="indefinite"`
   const x = Math.round((width - w) / 2) + u
-  return { height, source: svg(width, height, bigCrab(x, u + 2, u, pose, landed, loop)) }
+  // Landings still to come paint in one by one as the crab on the map walks. Still: the crab as it is now;
+  // the panel redraws later.
+  const steps = isStill ? timeline.slice(0, 1) : timeline
+  const source = svg(width, height, bigCrabWalk(x, u + 2, u, pose, steps, loop, motion))
+  // Too long for one drawing: now and the end alone.
+  if (source.length > LIMIT && steps.length > 2) return drawBuddy(pose, [steps[0]!, steps[steps.length - 1]!], width, room, isStill, motion)
+  return { height, source }
 }

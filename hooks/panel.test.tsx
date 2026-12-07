@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { LIMIT, ZOOM, areasOf, buildGraph, crabColors, crabLook, draw, layoutDots, pick, seat, strandsOf, legsOf, route, settleAt, tipsOf } from './graph'
+import { LIMIT, ZOOM, areasOf, buildGraph, crabColors, crabLook, crabTimeline, draw, layoutDots, pick, seat, strandsOf, legsOf, route, settleAt, tipsOf } from './graph'
 import { PLACES, POSES, bigCrab, poseArt, shade, soaked, startPalette } from './pixel'
 import { cells } from './cells'
 import { brief, changePages, drawBuddy, drawChanges, wrap, drawLook, drawStrip, drawUsed, lookPages, usedPages } from './tables'
@@ -445,12 +445,12 @@ test('the big crab fills spare room in a pose of each tab, painted by the notes 
   for (const pose of Object.keys(POSES) as (keyof typeof POSES)[]) {
     const art = poseArt(pose)
     expect(art.solid.every(row => row.length === art.solid[0]!.length)).toBe(true)
-    const sheet = drawBuddy(pose, ['#3fd6b8'], 400, 260)!
+    const sheet = drawBuddy(pose, [{ t: 0, landed: ['#3fd6b8'] }], 400, 260)!
     expect(sheet.height <= 260).toBe(true)
     expect(sheet.source.length < LIMIT).toBe(true)
   }
-  expect(drawBuddy('used', [], 400, 60)).toBe(undefined)
-  expect(drawBuddy('used', [], 400, 260, true)!.source.includes('<animate')).toBe(false)
+  expect(drawBuddy('used', [{ t: 0, landed: [] }], 400, 60)).toBe(undefined)
+  expect(drawBuddy('used', [{ t: 0, landed: [] }], 400, 260, true)!.source.includes('<animate')).toBe(false)
   // The first note splotches a leg; the newest paint over the oldest once every place is taken.
   expect(bigCrab(0, 0, 4, 'look', ['#123456']).includes('#123456')).toBe(true)
   const many = Array.from({ length: PLACES }, (_, k) => `#0000${k.toString(16).padStart(2, "0")}`)
@@ -461,4 +461,25 @@ test('the big crab fills spare room in a pose of each tab, painted by the notes 
   // Landed on b long ago; a note used just now is not yet reached.
   expect(crabColors(graph, [{ to: 'b.md', at: 0 }, { to: 'a.md', at: 9_999 }], 10_000)).toEqual([color])
   expect(crabLook(graph, [], 0)).toEqual(startPalette())
+  // On another tab the drawing carries the walk: each landing still to come, in turn, then nothing more.
+  const walk = [{ to: 'b.md', at: 10_000 }, { to: 'a.md', at: 10_000 }]
+  const timeline = crabTimeline(graph, walk, 10_000)
+  expect(timeline.map(one => one.landed.length)).toEqual([0, 1, 2])
+  expect(timeline[1]!.t > 0 && timeline[2]!.t > timeline[1]!.t).toBe(true)
+  const walking = drawBuddy('used', timeline, 400, 260)!.source
+  expect(walking.match(/attributeName="opacity" calcMode="discrete"/g)!.length >= 3).toBe(true)
+  expect(walking.length < LIMIT).toBe(true)
+  expect(crabTimeline(graph, walk, 99_000)).toEqual([{ t: 0, landed: [color, areasOf(graph).find(area => area.name === 'one')!.color] }])
+  // While Claude works the crab bobs faster.
+  // Thinking has a pose of its own, with thought bubbles; reading runs the eyes along a line, face by face.
+  expect(drawBuddy('think', timeline.slice(0, 1), 400, 260, false, 'thinking')!.source).toContain('<g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0"')
+  expect(drawBuddy('used', timeline.slice(0, 1), 400, 260, false, 'reading')!.source.match(/attributeName="opacity" calcMode="discrete"/g)!.length >= 3).toBe(true)
+  // Writing appears on the scroll as it is written.
+  expect(drawBuddy('changes', timeline.slice(0, 1), 400, 260, false, 'editing')!.source).toContain('clip-path="url(#paper')
+  // Claude's own parts step in whole pixels; still, nothing moves.
+  expect(drawBuddy('look', timeline.slice(0, 1), 400, 260, false, 'searching')!.source).toContain('calcMode="discrete" values="-10 0;0 0')
+  expect(drawBuddy('look', timeline.slice(0, 1), 400, 260, true, 'searching')!.source).not.toContain('<animate')
+  // Each kind of work moves what it holds in its own way; at rest nothing turns.
+  expect(drawBuddy('links', timeline.slice(0, 1), 400, 260, false, 'shell')!.source).toContain('type="rotate"')
+  expect(drawBuddy('links', timeline.slice(0, 1), 400, 260, false, 'calm')!.source).not.toContain('type="rotate"')
 })

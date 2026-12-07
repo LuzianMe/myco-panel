@@ -153,7 +153,7 @@ svg += place(usedSheet.source, 551, 501, 460, usedSheet.height)
 const lookSheet = drawLook(rows, 460, true)
 // The big crab in the room left under the list, in the colors the walk gave it.
 const look = crabColors(graph, steps, now)
-const lookBuddy = drawBuddy('look', look, 460, 230, true)!
+const lookBuddy = drawBuddy('look', [{ t: 0, landed: look }], 460, 230, true)!
 svg += card(1048, 20, 494, lookSheet.height + lookBuddy.height + 80, 'To look at')
 svg += place(lookSheet.source, 1065, 60, 460, lookSheet.height)
 svg += place(lookBuddy.source, 1065, 70 + lookSheet.height, 460, lookBuddy.height)

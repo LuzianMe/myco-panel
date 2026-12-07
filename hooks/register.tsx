@@ -25,7 +25,7 @@ import {
   type Layout,
 } from './notes'
 import { cells } from './cells'
-import { areasOf, buildGraph, crabColors, draw, PALETTE, settleAt, tipsOf, type Step } from './graph'
+import { areasOf, buildGraph, crabTimeline, draw, PALETTE, settleAt, tipsOf, type Step } from './graph'
 import { changePages, drawBuddy, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
 const PANE = 'myco-panel'
@@ -55,6 +55,15 @@ const viewAtom = atom({ plugin: 'myco-panel', key: 'view' } as const, 'map' as '
 const crabAtom = atom({ plugin: 'myco-panel', key: 'crab' } as const, [] as Step[], { shape: 'crab-1' })
 const tickAtom = atom({ plugin: 'myco-panel', key: 'crabTick' } as const, 0, { shape: 'tick-1' })
 const settledAtom = atom({ plugin: 'myco-panel', key: 'crabSettled' } as const, 0, { shape: 'settled-1' })
+type Activity = 'thinking' | 'reading' | 'searching' | 'editing' | 'shell'
+const activityAtom = atom({ plugin: 'myco-panel', key: 'activity' } as const, 'thinking' as Activity, { shape: 'activity-1' })
+/** What a tool call is, for the big crab: anything else is thinking between tools. */
+const ACTIVITY: Record<string, Activity> = {
+  Read: 'reading', NotebookRead: 'reading',
+  Grep: 'searching', Glob: 'searching', WebSearch: 'searching', WebFetch: 'searching',
+  Edit: 'editing', Write: 'editing', NotebookEdit: 'editing',
+  Bash: 'shell',
+}
 const pageAtom = atom({ plugin: 'myco-panel', key: 'page' } as const, 0, { shape: 'page-1' })
 
 /** A desktop pane's cell, in CSS pixels, as measured on a screenshot: only the drawing's shape depends on it. */
@@ -71,6 +80,8 @@ const TICK_MS = 140
 let ticking = false
 // The redraw already asked for when the crab's walk ends.
 let settling = 0
+// The redraw already asked for when the big crab's last splotch is on.
+let buddySettle = 0
 /** The map address given at install, used while a repository has none saved of its own. */
 let installMap = ''
 
@@ -334,6 +345,9 @@ export const register: Register = (on, options) => {
   })
 
   on('tool.call', async ($, e, next) => {
+    // Only a change redraws: a run of reads draws once.
+    const doing = ACTIVITY[e.tool] ?? 'thinking'
+    if ((await read($, activityAtom)) !== doing) await update($, activityAtom, () => doing)
     const ran = await next(e)
     // Watching only: a failure here must never change the call's answer.
     if (ran.deny === undefined && ran.isError !== true) {
@@ -363,6 +377,7 @@ export const register: Register = (on, options) => {
     // A subagent's start is part of the request already running.
     if (!e.agentId) {
       await update($, runningAtom, () => true)
+      await update($, activityAtom, () => 'thinking')
       await update($, trailAtom, () => [])
       // A continued turn has no typed text and keeps the request before it.
       const ask = askOf(e.text)
@@ -751,9 +766,21 @@ export const register: Register = (on, options) => {
       if (view === 'links') taken += 2 * 30 + 2 * ROW_PX + 2 * 14 + CHORES.length * 30 + (mapUrl ? 120 : 50)
       const steps = await read($, crabAtom)
       await read($, settledAtom)
-      const landed = graph ? crabColors(graph, steps, now) : []
-      const pose = view === 'changes' ? 'changes' : view
-      const sheet = drawBuddy(pose, landed, Math.min(width, 720), Math.min(360, rows * ROW_PX - taken), isStill)
+      const timeline = graph ? crabTimeline(graph, steps, now) : [{ t: 0, landed: [] }]
+      // One more drawing once the last splotch is on: the drawing at rest, and in still mode the colors themselves.
+      const last = timeline[timeline.length - 1]!.t
+      if (last > 0 && now + last !== buddySettle) {
+        buddySettle = now + last
+        $.clock.after(last + 150, () => void update($, settledAtom, k => k + 1))
+      }
+      // While Claude works, the pose of what it is doing, thinking included; at rest the tab's own pose.
+      const activity = isRunning ? await read($, activityAtom) : 'thinking'
+      const pose = isRunning
+        ? ({ thinking: 'think', reading: 'used', searching: 'look', editing: 'changes', shell: 'links' } as const)[activity]
+        : view === 'changes'
+          ? 'changes'
+          : view
+      const sheet = drawBuddy(pose, timeline, Math.min(width, 720), Math.min(360, rows * ROW_PX - taken), isStill, isRunning ? activity : 'calm')
       if (sheet) buddy = <Svg width={Math.min(width, 720)} height={sheet.height} source={sheet.source} alt="" />
     }
     const show = (next: 'map' | 'used' | 'look' | 'changes' | 'links') => async () => {

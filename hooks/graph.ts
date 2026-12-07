@@ -1,7 +1,7 @@
 // Pure: reads links and areas out of note texts, picks what to draw, draws the SVG.
 import type { Graph, GraphNote, Used } from '../types'
 import {
-  CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, type Palette, rooted, settling, shade, spell,
+  BIG, bigCrabWalk, CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, type Palette, rooted, settling, shade, spell,
   spellWidth, sponge, trace, type Bits,
 } from './pixel'
 
@@ -331,6 +331,36 @@ function framed(scene: Scene, area: Box, active: Dot | undefined, loop: (seconds
   return { back: place(frame.body), front: place(mushrooms + moving) }
 }
 
+/**
+ * The colony in `area`, kept square when the area is much wider or taller than it is, with the big
+ * crab at rest in the room left beside or below it.
+ */
+const crabFit = (w: number, h: number) => Math.min(10, Math.floor(Math.min((w - 8) / (BIG.cols + 6), (h - 8) / (BIG.rows + 2))))
+
+/** The big crab at rest, in idle, standing on the floor of `area` (bottom right). */
+function idleCrab(graph: Graph, scene: Scene, area: Box): string {
+  const u = crabFit(area.w, area.h)
+  if (u < 3) return ''
+  const [cw, ch] = [(BIG.cols + 2) * u, (BIG.rows + 2) * u]
+  const now = scene.now
+  const loop = scene.isStill ? undefined : (seconds: number, offset = 0) => `begin="-${n((now / 1000 + offset) % seconds)}s" dur="${seconds}s" repeatCount="indefinite"`
+  const timeline = crabTimeline(graph, scene.steps ?? [], now)
+  return bigCrabWalk(area.x + area.w - cw + u, area.y + area.h - ch - 4, u, 'idle', timeline, loop, 'calm')
+}
+
+/**
+ * The colony kept square when the area is much wider than tall, the big crab at rest in the room left at its right.
+ * Otherwise the colony fills the area.
+ */
+function grown(graph: Graph, scene: Scene, area: Box, coarse: number): string {
+  const side = area.h
+  const spare = area.w - side - 8
+  if (area.w - area.h < 150 || crabFit(spare, area.h) < 3) return colony(graph, scene, area, coarse)
+  const cw = (BIG.cols + 2) * crabFit(spare, area.h)
+  const square = { x: area.x, y: area.y, w: side, h: side }
+  return colony(graph, scene, square, coarse) + idleCrab(graph, scene, { x: area.x + area.w - cw - 8, y: area.y, w: cw + 8, h: area.h })
+}
+
 /** The colony of areas with the notes inside it, drawn into `box`. */
 function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
   const { used, trail, now, label, isStill } = scene
@@ -574,24 +604,39 @@ export function legsOf(steps: Step[], spot: (path: string) => Dot | undefined): 
 }
 
 /**
- * The colors of the notes the crab has surely landed on by `now`, oldest first, as the map walks them
- * (a note again straight after itself is no new landing). Used where the map is not drawn.
+ * When the crab surely lands on each note it was sent to, and that note's color, oldest first, as the map
+ * walks them (a note again straight after itself is no new landing). Used where the map is not drawn.
  */
-export function crabColors(graph: Graph, steps: Step[], now: number): string[] {
+export function crabLandings(graph: Graph, steps: Step[]): { at: number; color: string }[] {
   const areas = areasOf(graph)
   const colorOf = (area: string) => (areas.find(one => one.name === area) ?? areas.find(one => one.name === 'other'))?.color ?? PALETTE[0]!
-  const landed: string[] = []
+  const out: { at: number; color: string }[] = []
   let here = ''
   let free = -Infinity
   for (const step of steps) {
     const note = graph.notes.find(one => one.path === step.to)
     if (!note || step.to === here) continue
     free = Math.max(step.at, free) + STEP[1] * 1000
-    if (free > now) break
-    landed.push(colorOf(note.area))
+    out.push({ at: free, color: colorOf(note.area) })
     here = step.to
   }
-  return landed
+  return out
+}
+
+/** The colors of the notes the crab has landed on by `now`, oldest first. */
+export const crabColors = (graph: Graph, steps: Step[], now: number): string[] =>
+  crabLandings(graph, steps).filter(one => one.at <= now).map(one => one.color)
+
+/**
+ * The crab's colors now and at each landing still to come: `t` in milliseconds from now, the first at 0.
+ * A drawing made from it paints the splotches one by one without being drawn again.
+ */
+export function crabTimeline(graph: Graph, steps: Step[], now: number): { t: number; landed: string[] }[] {
+  const all = crabLandings(graph, steps)
+  const landed = all.filter(one => one.at <= now).map(one => one.color)
+  const out = [{ t: 0, landed }]
+  for (const one of all.filter(one => one.at > now)) out.push({ t: one.at - now, landed: [...out[out.length - 1]!.landed, one.color] })
+  return out
 }
 
 /** The small crab's colors after those landings. */
@@ -774,15 +819,26 @@ function drawAt(graph: Graph, scene: Scene, coarse: number): string {
   const fits = (room: number, most: number) => Math.max(0, Math.min(most, scene.used.length - 1, Math.floor(room / 19)))
   if (W >= 440 && (H < 430 || W > H * 1.45)) {
     // Side by side: the colony left; the story, the notes before it and the counts right.
-    const side = Math.round(Math.max(210, Math.min(330, W * 0.4)))
-    const x = W - side
+    // A pane wide enough splits in three: the colony kept square, the notes in the middle, the big crab at the right.
+    const square = H - 24
+    const spare = W - square - 12 - 210 - 12
+    const u = spare >= 150 ? crabFit(spare, square) : 0
+    const crabW = u >= 3 ? (BIG.cols + 2) * u + 8 : 0
+    const side = crabW
+      ? Math.round(W - square - 12 - crabW - 12)
+      : Math.round(Math.max(210, Math.min(330, W * 0.4)))
+    // The notes take all the room between the colony and the crab.
+    const x = crabW ? square + 12 : W - side
     const card = H >= 200 ? 84 : 70
     const shown = fits(H - 28 - card - 6 - 24, 4)
-    out += colony(graph, scene, { x: 0, y: 24, w: x - 12, h: H - 24 }, coarse)
     out += story(graph, scene, { x, y: 28, w: side, h: card })
     out += recent(graph, scene, { x, y: 28 + card + 4, w: side, h: shown * 19 }, shown)
     const below = 28 + card + 8 + shown * 19
     if (block && H - below - 24 >= block) out += changed(scene, { x, y: below, w: side, h: block })
+    if (crabW) {
+      out += colony(graph, scene, { x: 0, y: 24, w: square, h: square }, coarse)
+      out += idleCrab(graph, scene, { x: W - crabW, y: 24, w: crabW, h: square })
+    } else out += grown(graph, scene, { x: 0, y: 24, w: x - 12, h: H - 24 }, coarse)
     out += totals(scene, x + 6, H - 7)
   } else if (W >= 300 && H < 440) {
     // Narrow and short: the counts stand beside the card, and the line they had goes to the colony.
@@ -790,7 +846,7 @@ function drawAt(graph: Graph, scene: Scene, coarse: number): string {
     const shown = fits(H >= 360 ? 19 : 0, 1)
     const side = 90
     const top = H - card - 2 - (shown ? shown * 19 + 4 : 0)
-    out += colony(graph, scene, { x: 0, y: 24, w: W, h: top - 26 }, coarse)
+    out += grown(graph, scene, { x: 0, y: 24, w: W, h: top - 26 }, coarse)
     out += story(graph, scene, { x: 0, y: top, w: W - side - 6, h: card })
     out += stack(scene, { x: W - side, y: top, w: side, h: card })
     out += recent(graph, scene, { x: 4, y: top + card + 4, w: W - 4, h: shown * 19 }, shown)
@@ -800,8 +856,13 @@ function drawAt(graph: Graph, scene: Scene, coarse: number): string {
     const wide = Math.min(W, 640)
     const left = Math.round((W - wide) / 2)
     const extra = H >= 600 ? block : 0
-    const room = Math.max(60, H - 26 - card - 6 - shown * 19 - 28 - extra)
-    out += colony(graph, scene, { x: 0, y: 24, w: W, h: room }, coarse)
+    const full = Math.max(60, H - 26 - card - 6 - shown * 19 - 28 - extra)
+    // A thin pane keeps the colony square; the big crab stands at the bottom, over the counts, if it fits.
+    const floor = full - W - 4
+    const isThin = floor >= 150 && crabFit(W, floor) >= 3
+    const room = isThin ? W : full
+    out += isThin ? colony(graph, scene, { x: 0, y: 24, w: W, h: room }, coarse) : grown(graph, scene, { x: 0, y: 24, w: W, h: room }, coarse)
+    if (isThin) out += idleCrab(graph, scene, { x: (W - (BIG.cols + 2) * crabFit(W, floor)) / 2 - 4, y: H - 22 - floor, w: (BIG.cols + 2) * crabFit(W, floor) + 8, h: floor })
     out += story(graph, scene, { x: left, y: 26 + room, w: wide, h: card })
     out += recent(graph, scene, { x: left + 4, y: 26 + room + card + 4, w: wide - 4, h: shown * 19 }, shown)
     if (extra) out += changed(scene, { x: left, y: 26 + room + card + 6 + shown * 19, w: wide, h: extra })

@@ -24,7 +24,11 @@ The layout follows the pane: tall, short, narrow or wide. A narrow pane shortens
 Where a tab leaves room under its list, the fungi crab stands there, bigger, painted like the crab on the map (a splotch
 on each leg, patches on its body). Its pose follows the tab: reading a book under **Used**, with a magnifying glass under
 **To look at** (the lens magnifies the eye under it), with a quill and scroll under **Changes**, and holding up a wrench
-under **Tools**. It breathes slowly, and what it holds bobs a moment behind it. Not in a terminal.
+under **Tools**. At rest it breathes, glances, blinks and hops, and what it holds bobs a moment behind it. While Claude
+works it takes the pose of what Claude is doing on any tab (thinking, reading, searching, writing, running a command);
+when the turn ends it takes that turn's splotches one at a time. On the map, a pane much wider or taller than square
+keeps the map square and gives the rest to the crab, at rest without a tool: at the right of a wide pane, at the bottom
+of a thin one. Not in a terminal.
 
 ## You need
 - A Claude Code version with mods (built on 2.1.33x).

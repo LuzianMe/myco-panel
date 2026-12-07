@@ -597,7 +597,7 @@ export function settling(frame: Frame, w: number, h: number, since: number): str
 }
 
 // ── The big crab: the same fungi crab, larger, for the empty room under a tab's list. ──
-// c cap, d cap's shaded rim, w spot, g gills, b body, u body's shaded foot, e eye, l leg,
+// c cap, d cap's shaded rim, w spot, g gills, b body, e eye, l leg,
 // (a long arm is body with an r splotch; a short nub is all a or r), 1 patches on the body (one note's color, spread like the cap's spots), 5-8 a splotch on each leg, a left arm, r right arm (each painted by a note),
 // p paper, i ink, t cover or roller, m metal, h glint, q quill, o glass (seen through).
 const BIG_BASE = [
@@ -615,7 +615,7 @@ const BIG_BASE = [
   '...bbbbbbbbbb11b...',
   '...b1bbbbbbbbb1b...',
   '...b11bbbbbbbbbb...',
-  '...uuuuuuuuuuuuu...',
+  '...bbbbbbbbbbbbb...',
   '...ll.ll...ll.ll...',
   '...55.l6...7l.88...',
   '...l5.66...77.8l...',
@@ -623,71 +623,70 @@ const BIG_BASE = [
 /** Where the body sits on the pose's canvas, and the canvas size. */
 const BIG_AT = { row: 4, col: 6 }
 const BIG_SIZE = { rows: 23, cols: 31 }
-type Layer = { row: number; col: number; art: string[] }
-const eyes = (row: number, left: number, right = left + 6): Layer[] => [
-  { row, col: left, art: ['ee', 'ee', 'ee'] },
-  { row, col: right, art: ['ee', 'ee', 'ee'] },
-]
-const arm = (row: number, col: number): Layer => ({ row, col, art: ['aaa', 'aaa'] })
+/** A layer of a pose; a `side` layer is a second thing held, moving apart from the first. */
+type Layer = { row: number; col: number; art: string[]; piece?: 'side' }
+/** Where the eyes sit: the top-left pixel of each 2 by 3 eye. */
+type Face = { row: number; left: number; right: number }
+// A free arm, a nub that can wave: A left, R right.
+const arm = (row: number, col: number, ch = 'A'): Layer => ({ row, col, art: [ch.repeat(3), ch.repeat(3)] })
 
-/** One pose a tab: reading what was used, looking things over, writing the log, at work with the tools. */
+/** One pose a tab, and one for thinking: reading, looking things over, writing, at work with the tools. */
 export const POSES = {
-  used: [
-    ...eyes(11, 11),
-    { row: 14, col: 6, art: ['...pppppp.pppppp...', 'aatpiiiiptpiiiiptrr', 'aatpppppptpppppptrr', '..tpiiiiptpiiiipt..', '...ttttttttttttt...'] },
-  ],
-  look: [
+  used: {
+    face: { row: 11, left: 11, right: 17 },
+    layers: [{ row: 14, col: 6, art: ['...pppppp.pppppp...', 'aatpiiiiptpiiiiptrr', 'aatpppppptpppppptrr', '..tpiiiiptpiiiipt..', '...ttttttttttttt...'] }],
+  },
+  look: {
     // Both eyes are the crab's; the lens shows the one under it larger, wherever the lens is.
-    ...eyes(12, 10, 17),
-    arm(14, 6),
-    {
-      row: 9,
-      col: 14,
-      art: [
-        '..mmmmm..',
-        '.mhoooom.',
-        'mhoooooom',
-        'mooooooom',
-        'mooooooom',
-        'mooooooom',
-        'mooooooom',
-        '.mooooom.',
-        '..mmmmmt.',
-        '........tt',
-        '.......rrt',
-        '.......rrr',
-      ],
-    },
-  ],
-  changes: [
-    ...eyes(13, 10),
-    { row: 11, col: 0, art: ['ttttttt', '.ppppp.', '.piiip.', '.ppppp.', '.piiiiaaa', '.pppppaaa', '.piiip.', '.ppppp.', '.piip..', '.ppppp.', 'ttttttt'] },
-    { row: 14, col: 22, art: ['b', 'b', 'b'] },
-    { row: 9, col: 23, art: ['.....qq', '....qqq', '...qqq.', '..qqq..', '.qq....', 'bqr....', 'brr....', 'bb.....'] },
-  ],
-  links: [
-    ...eyes(13, 12),
-    arm(14, 6),
-    {
-      row: 0,
-      col: 23,
-      art: ['..mm.mm', '..mm.mm', '..mmmmm', '...mmm.', '....m..', '....m..', '....m..', '...brr.', '..brrr.', '.bbr...', '.bb....', 'bb.....', 'rb.....', 'r......', 'b......'],
-    },
-    { row: 12, col: 22, art: ['r', 'b', 'b'] },
-    { row: 1, col: 30, art: ['h'] },
-    { row: 3, col: 21, art: ['h'] },
-  ],
-} satisfies Record<string, Layer[]>
+    face: { row: 12, left: 10, right: 17 },
+    layers: [
+      arm(14, 6),
+      {
+        row: 9,
+        col: 14,
+        art: ['..mmmmm..', '.mhoooom.', 'mhoooooom', 'mooooooom', 'mooooooom', 'mooooooom', 'mooooooom', '.mooooom.', '..mmmmmt.', '........tt', '.......rrt', '.......rrr'],
+      },
+    ],
+  },
+  changes: {
+    face: { row: 13, left: 10, right: 16 },
+    layers: [
+      { row: 11, col: 0, piece: 'side', art: ['ttttttt', '.ppppp.', '.ppppp.', '.ppppp.', '.pppppaaa', '.pppppaaa', '.ppppp.', '.ppppp.', '.ppppp.', '.ppppp.', 'ttttttt'] },
+      { row: 14, col: 22, art: ['b', 'b', 'b'] },
+      { row: 9, col: 23, art: ['.....qq', '....qqq', '...qqq.', '..qqq..', '.qq....', 'bqr....', 'brr....', 'bb.....'] },
+    ],
+  },
+  links: {
+    face: { row: 13, left: 12, right: 18 },
+    layers: [
+      arm(14, 6),
+      // A short arm: the wrench held close, just off the cap's edge.
+      { row: 3, col: 22, art: ['..mm.mm', '..mm.mm', '..mmmmm', '...mmm.', '....m..', '....m..', '....m..', '...br..', '..brr..', '.bbr...', 'rbb....', 'bb.....'] },
+      { row: 2, col: 30, art: ['h'] },
+      { row: 2, col: 22, art: ['h'] },
+    ],
+  },
+  think: {
+    face: { row: 13, left: 11, right: 17 },
+    layers: [arm(14, 6), arm(14, 22, 'R')],
+  },
+  // Nothing held, both arms free: beside the map.
+  idle: {
+    face: { row: 13, left: 11, right: 17 },
+    layers: [arm(14, 6), arm(14, 22, 'R')],
+  },
+} satisfies Record<string, { face: Face; layers: Layer[] }>
 export type Pose = keyof typeof POSES
-/** What the crab holds: drawn apart from it, bobbing out of step. */
+/** What the crab holds: drawn apart from it, moving on its own. */
 const HELD = 'pitmq'
 
+/** A cell of the wrench arm: below the cap and right of the body, or right of the cap. */
+const isReach = (row: number, col: number) => (row >= 10 && row <= 11 && col >= 24) || (row >= 12 && col >= 22 && row <= 15)
+
 /** The pose as rows of letters, every layer laid over the base. Glass keeps what is under it apart. */
-export function poseArt(pose: Pose): { solid: string[]; glass: string[]; under: string[] } {
-  const solid = Array.from({ length: BIG_SIZE.rows }, () => [...'.'.repeat(BIG_SIZE.cols)])
-  const glass = Array.from({ length: BIG_SIZE.rows }, () => [...'.'.repeat(BIG_SIZE.cols)])
-  // What a held thing covers: the crab goes on under it, so nothing is empty when it bobs.
-  const under = Array.from({ length: BIG_SIZE.rows }, () => [...'.'.repeat(BIG_SIZE.cols)])
+export function poseArt(pose: Pose): { solid: string[]; glass: string[]; under: string[]; side: string[]; face: Face } {
+  const grid = () => Array.from({ length: BIG_SIZE.rows }, () => [...'.'.repeat(BIG_SIZE.cols)])
+  const [solid, glass, under, side] = [grid(), grid(), grid(), grid()]
   const lay = (layer: Layer) =>
     layer.art.forEach((line, j) =>
       [...line].forEach((ch, i) => {
@@ -697,75 +696,294 @@ export function poseArt(pose: Pose): { solid: string[]; glass: string[]; under: 
         if (ch === 'o') glass[row]![col] = 'o'
         else {
           const was = solid[row]![col]!
+          // What a held thing covers: the crab goes on under it, so nothing is empty when it moves.
           if (HELD.includes(ch) && !HELD.includes(was)) under[row]![col] = was
           solid[row]![col] = ch
+          if (layer.piece === 'side') side[row]![col] = 's'
         }
       }),
     )
   lay({ ...BIG_AT, art: BIG_BASE })
-  // The plain eyes and arms belong to the body; a pose brings its own.
-  POSES[pose].forEach(lay)
-  const text = (grid: string[][]) => grid.map(row => row.join(''))
-  return { solid: text(solid), glass: text(glass), under: text(under) }
+  POSES[pose].layers.forEach(lay)
+  const text = (g: string[][]) => g.map(row => row.join(''))
+  return { solid: text(solid), glass: text(glass), under: text(under), side: text(side), face: POSES[pose].face }
 }
 
 /** The big crab's width and height in pixels, before scaling. */
 export const BIG = BIG_SIZE
 
+// Faces: the pixels of each eye, from its top-left. Simple shapes, a pixel or two apart.
+type Px = [number, number][]
+const box = (dc: number, dr: number): Px => [0, 1].flatMap(c => [0, 1, 2].map(r => [c + dc, r + dr] as [number, number]))
+const FACES: Record<string, { l: Px; r: Px }> = {
+  open: { l: box(0, 0), r: box(0, 0) },
+  left: { l: box(-1, 0), r: box(-1, 0) },
+  right: { l: box(1, 0), r: box(1, 0) },
+  up: { l: box(0, -1), r: box(0, -1) },
+  upLeft: { l: box(-1, -1), r: box(-1, -1) },
+  upRight: { l: box(1, -1), r: box(1, -1) },
+  closed: { l: [[0, 2], [1, 2]], r: [[0, 2], [1, 2]] },
+  happy: { l: [[-1, 1], [0, 0], [1, 0], [2, 1]], r: [[-1, 1], [0, 0], [1, 0], [2, 1]] },
+  squint: { l: [[0, 0], [1, 1], [0, 2]], r: [[1, 0], [0, 1], [1, 2]] },
+}
+export type FaceName = keyof typeof FACES
+
+/** How the big crab moves: calm at rest, and while Claude works a pattern for what it is doing. */
+export type Motion = 'calm' | 'thinking' | 'reading' | 'searching' | 'editing' | 'shell'
+
+/** A pattern: steps of whole pixels for the crab, frame by frame; its things held move freely. */
+type Script = {
+  face: [FaceName, number][]
+  body?: [number, number, number][]
+  walk?: [number, number][]
+  legsA?: [number, number][]
+  legsB?: [number, number][]
+  armL?: [number, number, number][]
+  armR?: [number, number, number][]
+}
+
+/** A walk: steps of a pixel, the legs taking turns, the eyes on the way it goes. */
+function walking(): Script {
+  const path = [-1, 0, 1, 2, 2, 1, 0, -1, -1]
+  const times = [0.5, 0.3, 0.3, 0.3, 1.4, 0.3, 0.3, 0.3, 0.9]
+  const walk: [number, number][] = path.map((dx, k) => [dx, times[k]!])
+  const moving = path.map((dx, k) => k > 0 && dx !== path[k - 1])
+  const legsA: [number, number][] = moving.map((m, k) => [m && k % 2 ? -1 : 0, times[k]!])
+  const legsB: [number, number][] = moving.map((m, k) => [m && !(k % 2) ? -1 : 0, times[k]!])
+  const armL: [number, number, number][] = moving.map((m, k) => [0, m && k % 2 ? -1 : 0, times[k]!])
+  const face: [FaceName, number][] = path.map((dx, k) => {
+    const next = path[k + 1] ?? dx
+    return [next > dx ? 'right' : next < dx ? 'left' : k === 4 ? 'up' : 'open', times[k]!]
+  })
+  return { face, walk, legsA, legsB, armL }
+}
+
+const SCRIPTS: Record<Motion, Script> = {
+  // At rest: a look about, a blink, now and then a little hop, a wave, a tapped foot.
+  calm: {
+    face: [['open', 3.2], ['left', 0.9], ['open', 2.4], ['closed', 0.15], ['open', 2.6], ['right', 0.9], ['open', 1.6], ['closed', 0.15], ['open', 0.4], ['closed', 0.15], ['happy', 1.2]],
+    body: [[0, 0, 2.6], [0, -1, 0.5], [0, 0, 3.4], [0, -1, 0.5]],
+    armL: [[0, 0, 7.5], [0, -1, 0.3], [0, 0, 0.3], [0, -1, 0.3], [0, 0, 0.6]],
+    legsA: [[0, 10.5], [-1, 0.25], [0, 0.25], [-1, 0.25], [0, 0.6]],
+  },
+  // Thinking: eyes up and about, a claw to the chin, a slow sway; thought bubbles above.
+  // Thinking: eyes up and about and a claw tapping the chin while a thought bubble fills with dots,
+  // then a "!", a happy face, the claw up and a hop: it has it.
+  thinking: {
+    face: [['upLeft', 1.0], ['closed', 0.12], ['upLeft', 0.6], ['up', 0.5], ['upRight', 0.78], ['happy', 1.2], ['open', 0.6]],
+    body: [[0, 0, 3.0], [0, -1, 0.3], [0, 0, 1.5]],
+    armR: [[0, -2, 1.2], [0, -1, 0.2], [0, -2, 0.3], [0, -1, 0.2], [0, -2, 1.1], [0, -3, 1.2], [0, 0, 0.6]],
+  },
+  // Reading: the eyes run along a line, then the next; a blink; the page turns.
+  reading: {
+    face: [['left', 0.45], ['open', 0.45], ['right', 0.45], ['left', 0.45], ['open', 0.45], ['right', 0.45], ['closed', 0.12], ['open', 0.38]],
+    body: [[0, 0, 2.6], [0, -1, 0.6]],
+  },
+  searching: walking(),
+  // Writing: eyes on the quill, a pleased face at the end of a line, a little bounce.
+  // The writing appears line by line on the scroll, then rolls up to clear the page; a pleased hop.
+  editing: {
+    face: [['right', 1.1], ['closed', 0.12], ['right', 1.98], ['happy', 0.8]],
+    body: [[0, 0, 3.2], [0, -1, 0.3], [0, 0, 0.5]],
+  },
+  // At work: squinting with effort, the body (free arm and all) pushing down with each turn of the wrench.
+  shell: {
+    face: [['squint', 0.5], ['open', 0.5], ['squint', 0.5], ['open', 0.5], ['squint', 0.5], ['happy', 0.5]],
+    body: [[0, 0, 0.5], [0, 1, 0.5]],
+  },
+}
+
 /**
  * The big crab in `pose`, its top-left at `x, y`, `u` units a pixel, painted by the colors of the
- * notes it has landed on, oldest first, place by place as the small crab is. With `loop` it breathes a
- * little and blinks now and then, and what it holds bobs out of step with it.
+ * notes it has landed on, oldest first, place by place as the small crab is. With `loop` it moves to
+ * `motion`'s pattern: its own body, eyes, arms and legs in whole pixels, the things it holds freely.
  */
-export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: string[], loop?: Clock): string {
+export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: string[], loop?: Clock, motion: Motion = 'calm'): string {
   const p = soaked(landed)
   const colors: Record<string, string> = {
-    c: p.cap, d: shade(p.cap, -0.22), w: p.spot, g: p.gill, b: p.body, u: shade(p.body, -0.18),
+    c: p.cap, d: shade(p.cap, -0.22), w: p.spot, g: p.gill, b: p.body,
     e: GROUND, l: startPalette().legs[0], p: CREAM, i: '#8d94a8', t: startPalette().gill, m: '#c3c9da', h: '#ffffff', q: CREAM,
-    1: p.speck, 5: p.legs[0], 6: p.legs[1], 7: p.legs[2], 8: p.legs[3], a: p.armL, r: p.armR,
+    1: p.speck, 5: p.legs[0], 6: p.legs[1], 7: p.legs[2], 8: p.legs[3], a: p.armL, r: p.armR, A: p.armL, R: p.armR,
   }
   const keys = Object.keys(colors)
   const palette = [GROUND, ...keys.map(k => colors[k]!)]
-  const { solid, glass, under } = poseArt(pose)
-  // The crab, and what it holds: each with its own dark edge, so the held thing reads apart.
-  const parts = { crab: { ground: new Map() as Bits, bits: new Map() as Bits }, held: { ground: new Map() as Bits, bits: new Map() as Bits } }
-  const lids: Bits = new Map()
-  const lid = keys.indexOf('b') + 1
+  const code = (ch: string) => keys.indexOf(ch) + 1
+  const { solid, glass, under, side, face } = poseArt(pose)
+  type Part = { ground: Bits; bits: Bits }
+  const part = (): Part => ({ ground: new Map(), bits: new Map() })
+  const parts = { body: part(), held: part(), side: part(), armL: part(), armR: part(), legsA: part(), legsB: part(), grip: part(), reach: part() }
+  const put = (to: Part, i: number, j: number, ch: string) => {
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) set(to.ground, i + dx, j + dy, 0)
+    set(to.bits, i + 1, j + 1, code(ch))
+  }
+  const legRow = BIG_AT.row + 15
   solid.forEach((row, j) =>
     [...row].forEach((ch, i) => {
       if (ch === '.') return
-      const isHeld = HELD.includes(ch)
-      const part = isHeld ? parts.held : parts.crab
-      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) set(part.ground, i + dx, j + dy, 0)
-      set(part.bits, i + 1, j + 1, keys.indexOf(ch) + 1)
-      const below = under[j]![i]!
-      if (isHeld && below !== '.') {
-        for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) set(parts.crab.ground, i + dx, j + dy, 0)
-        set(parts.crab.bits, i + 1, j + 1, keys.indexOf(below) + 1)
-      }
-      if (ch === 'e') set(lids, i + 1, j + 1, lid)
+      if (HELD.includes(ch)) {
+        put(side[j]![i] === 's' ? parts.side : parts.held, i, j, ch)
+        const below = under[j]![i]!
+        if (below !== '.') put(parts.body, i, j, below)
+      } else if (pose === 'links' && 'br'.includes(ch) && isReach(j, i)) put(j <= 11 ? parts.grip : parts.reach, i, j, ch)
+      else if (ch === 'A') put(parts.armL, i, j, ch)
+      else if (ch === 'R') put(parts.armR, i, j, ch)
+      else if (j >= legRow && 'l5678'.includes(ch)) {
+        // Legs 1 and 3 step together, then 2 and 4.
+        const leg = [3, 6, 11, 14].findIndex(at => i - BIG_AT.col - at <= 1)
+        put(leg % 2 ? parts.legsB : parts.legsA, i, j, ch)
+      } else put(parts.body, i, j, ch)
     }),
   )
+  for (const one of [parts.legsA, parts.legsB]) {
+    for (const key of [...one.bits.keys()]) {
+      const [i, j] = [key % 4096, Math.floor(key / 4096)]
+      if (j !== legRow + 1) continue
+      for (const up of [1, 2]) one.bits.set(key - up * 4096, one.bits.get(key)!)
+      for (const up of [1, 2]) for (const dx of [-1, 0, 1]) one.ground.set((j - up) * 4096 + i + dx, 0)
+    }
+  }
+  // Each part's dark edge stops at the body, so no line runs between a leg or an arm and the body.
+  const crabbed = [parts.body, parts.legsA, parts.legsB, parts.armL, parts.armR, parts.grip, parts.reach].flatMap(one => [...one.bits.keys()])
+  for (const key of crabbed) for (const one of [parts.held, parts.side]) one.ground.delete(key)
+  for (const key of parts.body.bits.keys()) for (const one of [parts.armL, parts.armR, parts.grip, parts.reach]) one.ground.delete(key)
+  // The claw and the arm below it are one arm: no edge between them.
+  for (const key of parts.grip.bits.keys()) parts.reach.ground.delete(key)
+  for (const key of parts.reach.bits.keys()) parts.grip.ground.delete(key)
+  for (const one of [parts.legsA, parts.legsB, parts.armL, parts.armR]) for (const key of one.bits.keys()) parts.body.ground.delete(key)
+  const draw = (one: Part) => (one.bits.size ? paint(new Map([...one.ground, ...one.bits]), palette, x - u, y - u, u) : '')
+  const script = SCRIPTS[motion]
+  const ease = '.45 0 .55 1'
+
+  // Whole-pixel steps, frame by frame, all starting together so they keep in step.
+  const steps = (frames: [string, number][]) => {
+    if (!loop || frames.length < 2) return ''
+    const total = frames.reduce((sum, f) => sum + f[1], 0)
+    let at = 0
+    const times = frames.map(f => ((at += f[1]) - f[1]) / total)
+    return `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="${frames.map(f => f[0]).join(';')}" keyTimes="${times.map(t => t.toFixed(4)).join(';')}" ${loop(Math.round(total * 100) / 100)}/>`
+  }
+  const px = (dx: number, dy: number) => `${r1(dx * u)} ${r1(dy * u)}`
+  const xy = (list?: [number, number, number][]) => steps((list ?? []).map(f => [px(f[0], f[1]), f[2]]))
+  const yOnly = (list?: [number, number][]) => steps((list ?? []).map(f => [px(0, f[0]), f[1]]))
+  const xOnly = (list?: [number, number][]) => steps((list ?? []).map(f => [px(f[0], 0), f[1]]))
+
+  // The eyes: one face at a time, each shown for its turn.
+  const eyes = (name: FaceName): string => {
+    const bits: Bits = new Map()
+    for (const [c, r] of FACES[name]!.l) set(bits, face.left + c + 1, face.row + r + 1, 0)
+    for (const [c, r] of FACES[name]!.r) set(bits, face.right + c + 1, face.row + r + 1, 0)
+    return paint(bits, [GROUND], x - u, y - u, u)
+  }
+  const faces = (() => {
+    const frames = loop ? script.face : [['open', 1] as [FaceName, number]]
+    const names = [...new Set(frames.map(f => f[0]))]
+    if (names.length === 1) return eyes(names[0]!)
+    const total = frames.reduce((sum, f) => sum + f[1], 0)
+    let at = 0
+    const times = frames.map(f => ((at += f[1]) - f[1]) / total)
+    return names
+      .map(
+        name =>
+          `<g opacity="${frames[0]![0] === name ? 1 : 0}"><animate attributeName="opacity" calcMode="discrete" values="${frames.map(f => (f[0] === name ? 1 : 0)).join(';')}" keyTimes="${times.map(t => t.toFixed(4)).join(';')}" ${loop!(Math.round(total * 100) / 100)}/>${eyes(name)}</g>`,
+      )
+      .join('')
+  })()
+
+  // What it holds moves freely, on its own beat.
+  const move = (type: string, values: string, seconds: number) =>
+    loop
+      ? `<animateTransform attributeName="transform" type="${type}" calcMode="spline" keyTimes="${values
+          .split(';')
+          .map((_, k, all) => (k / (all.length - 1)).toFixed(3))
+          .join(';')}" keySplines="${values
+          .split(';')
+          .slice(1)
+          .map(() => ease)
+          .join(';')}" values="${values}" ${loop(seconds)}/>`
+      : ''
+  const at = (col: number, row: number) => `${r1(x + col * u)} ${r1(y + row * u)}`
+  const sway = (lift: number, seconds: number, offset = 0) =>
+    loop
+      ? `<animateTransform attributeName="transform" type="translate" calcMode="spline" keyTimes="0;.5;1" keySplines="${ease};${ease}" values="0 0;0 ${r1(-lift)};0 0" ${loop(seconds, offset)}/>`
+      : ''
+  const d = r1(u * 0.5)
+  const heldMove =
+    motion === 'reading'
+      ? move('translate', `0 0;0 ${r1(u * 0.25)};0 0;0 ${r1(-u * 0.2)};0 0`, 1.6)
+      : motion === 'searching'
+        ? move('translate', `0 0;${d} ${r1(-u * 0.3)};0 0;-${d} ${r1(u * 0.3)};0 0`, 1.3)
+        : motion === 'editing'
+          ? move('translate', `0 0;${r1(u * 0.4)} ${r1(-u * 0.4)};${r1(-u * 0.2)} 0;${r1(u * 0.5)} ${r1(u * 0.2)};0 0`, 0.7)
+          : motion === 'shell'
+            ? move('rotate', `0 ${at(26.5, 10.5)};-14 ${at(26.5, 10.5)};0 ${at(26.5, 10.5)};10 ${at(26.5, 10.5)};0 ${at(26.5, 10.5)}`, 1)
+            : sway(u * 0.3, 2.8, 2.2)
+  const sideMove = sway(u * 0.25, 2.4, 1.1)
+
+  // Extras around it, free to glide: bubbles while thinking, a page turning while reading.
+  let around = ''
+  if (loop && motion === 'thinking') {
+    const T = 4.8
+    // Pops in at `on` seconds and stays till `off` (or fades out at the end).
+    const shown = (on: number, off = T) => {
+      const [a, b] = [on / T, Math.min(off, T * 0.92) / T]
+      return off >= T
+        ? `values="0;0;1;1;0" keyTimes="0;${a.toFixed(3)};${(a + 0.005).toFixed(3)};${b.toFixed(3)};1"`
+        : `values="0;0;1;1;0;0" keyTimes="0;${a.toFixed(3)};${(a + 0.005).toFixed(3)};${b.toFixed(3)};${(b + 0.005).toFixed(3)};1"`
+    }
+    const pixels = (cells: [number, number][], color: string, when: string) => {
+      const bits: Bits = new Map()
+      for (const [c, r] of cells) set(bits, c + 1, r + 2, 0)
+      return `<g opacity="0"><animate attributeName="opacity" ${when} ${loop(T)}/>${paint(bits, [color], x - u, y - 2 * u, u)}</g>`
+    }
+    const cloud: [number, number][] = []
+    ;['.ppppppp.', 'ppppppppp', 'ppppppppp', 'ppppppppp', 'ppppppppp', '.ppppppp.'].forEach((row, r) =>
+      [...row].forEach((ch, c) => ch === 'p' && cloud.push([22 + c, r - 2])),
+    )
+    around =
+      pixels([[26, 7]], CREAM, shown(0)) +
+      pixels([[25, 5]], CREAM, shown(0.3)) +
+      pixels(cloud, CREAM, shown(0.6)) +
+      [1.0, 1.5, 2.0].map((on, k) => pixels([[24 + k * 2, 1]], GROUND, shown(on, 3.0))).join('') +
+      pixels([[26, -1], [26, 0], [26, 2]], GROUND, shown(3.0))
+  }
+  let page = ''
+  if (loop && motion === 'reading' && pose === 'used') {
+    // The right-hand page lifts and folds over to the left, once a cycle.
+    const spine = x + 16 * u
+    page =
+      `<g transform="translate(${r1(spine)} 0)"><g opacity="0"><animate attributeName="opacity" calcMode="discrete" values="0;1;0" keyTimes="0;.82;.97" ${loop(3.2)}/>` +
+      `<g><animateTransform attributeName="transform" type="scale" calcMode="spline" keyTimes="0;.82;.97;1" keySplines="0 0 1 1;${ease};0 0 1 1" values="1 1;1 1;-1 1;-1 1" ${loop(3.2)}/>` +
+      `<rect x="0" y="${r1(y + 14 * u)}" width="${r1(6 * u)}" height="${r1(4 * u)}" fill="${CREAM}"/>` +
+      `<rect x="${r1(u)}" y="${r1(y + 15 * u)}" width="${r1(4 * u)}" height="${r1(u)}" fill="#8d94a8"/>` +
+      `<rect x="${r1(u)}" y="${r1(y + 17 * u)}" width="${r1(4 * u)}" height="${r1(u)}" fill="#8d94a8"/></g></g></g>`
+  }
+
+  let writing = ''
+  if (motion === 'editing' && pose === 'changes') {
+    // Four lines, a pixel at a time, then the page rolls up and away. Still: the written page.
+    const T = 4
+    const lines = [[13, 3], [15, 4], [17, 3], [19, 2]] as const
+    const ink = lines
+      .flatMap(([row, length], k) =>
+        Array.from({ length }, (_, m) => {
+          const on = (k * 0.8 + (m + 1) * (0.8 / (length + 1))) / T
+          const show = loop ? `<animate attributeName="opacity" calcMode="discrete" values="0;1" keyTimes="0;${on.toFixed(3)}" ${loop(T)}/>` : ''
+          return `<rect x="${r1(x + (2 + m) * u)}" y="${r1(y + row * u)}" width="${r1(u)}" height="${r1(u)}" fill="#8d94a8" opacity="${loop ? 0 : 1}">${show}</rect>`
+        }),
+      )
+      .join('')
+    const roll = loop
+      ? `<animateTransform attributeName="transform" type="translate" calcMode="spline" keyTimes="0;.8;1" keySplines="0 0 1 1;${ease}" values="0 0;0 0;0 ${r1(-9 * u)}" ${loop(T)}/>`
+      : ''
+    const id = `paper${++lensCount}`
+    writing = `<clipPath id="${id}"><rect x="${r1(x + u)}" y="${r1(y + 12 * u)}" width="${r1(5 * u)}" height="${r1(9 * u)}"/></clipPath><g clip-path="url(#${id})"><g>${roll}${ink}</g></g>`
+  }
   const panes: Bits = new Map()
   glass.forEach((row, j) => [...row].forEach((ch, i) => ch === 'o' && set(panes, i + 1, j + 1, 0)))
-  // The held thing's dark edge stops at the crab, so it never cuts into a claw or the cap.
-  for (const key of parts.crab.bits.keys()) parts.held.ground.delete(key)
-  const draw = (part: { ground: Bits; bits: Bits }) => paint(new Map([...part.ground, ...part.bits]), palette, x - u, y - u, u)
-  const body = draw(parts.crab)
-  const held = parts.held.bits.size ? draw(parts.held) + paint(panes, ['#bfe6ff'], x - u, y - u, u, [panes.size ? 0.22 : 0]) : ''
-  const shut = loop
-    ? `<g opacity="0">${paint(lids, palette, x - u, y - u, u)}<animate attributeName="opacity" calcMode="discrete" values="0;0;0;0;0;0;0;0;0;1" ${loop(5.2, 2.1)}/></g>`
-    : ''
-  // A slow, eased breath up and down; what it holds follows a little behind, so it reads as held.
-  const ease = '.45 0 .55 1'
-  const rise = (lift: number, offset: number) =>
-    loop
-      ? `<animateTransform attributeName="transform" type="translate" calcMode="spline" keyTimes="0;.5;1" keySplines="${ease};${ease}" values="0 0;0 ${r1(-lift)};0 0" ${loop(2.8, offset)}/>`
-      : ''
-  const crabRise = rise(u * 0.5, 0)
-  const heldRise = rise(u * 0.6, 2.2)
+  const tint = panes.size ? paint(panes, ['#bfe6ff'], x - u, y - u, u, [0.22]) : ''
+  const body = draw(parts.body) + faces
   // Through a lens: the crab under it, larger, seen only through the glass. The glass moves with
-  // the lens and the view with the crab, so the eye slides about inside the lens as they bob.
+  // the lens and the view with the crab, so the eye slides about inside the lens.
   let lens = ''
   if (panes.size) {
     const cells = [...panes.keys()].map(key => ({ i: (key % 4096) - 1, j: Math.floor(key / 4096) - 1 }))
@@ -776,9 +994,48 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     const id = `lens${++lensCount}`
     const glassShape = cells.map(c => `M${r1(x + c.i * u)} ${r1(y + c.j * u)}h${r1(u)}v${r1(u)}h${r1(-u)}z`).join('')
     lens =
-      `<clipPath id="${id}"><path d="${glassShape}">${heldRise}</path></clipPath>` +
-      `<g clip-path="url(#${id})"><g transform="translate(${r1(cx)} ${r1(cy)}) scale(1.5) translate(${r1(-cx)} ${r1(-cy)})"><g>${crabRise}${body}${shut}</g></g></g>`
+      `<clipPath id="${id}"><path d="${glassShape}">${heldMove}</path></clipPath>` +
+      `<g clip-path="url(#${id})"><g transform="translate(${r1(cx)} ${r1(cy)}) scale(1.5) translate(${r1(-cx)} ${r1(-cy)})">${body}</g></g>`
   }
-  return `<g>${crabRise}${body}${shut}</g>${lens}` + (held ? `<g>${heldRise}${held}</g>` : '')
+  const legs = `<g>${yOnly(script.legsA)}${draw(parts.legsA)}</g><g>${yOnly(script.legsB)}${draw(parts.legsB)}</g>`
+  const arms = `<g>${xy(script.armL)}${draw(parts.armL)}</g><g>${xy(script.armR)}${draw(parts.armR)}</g>`
+  const held = parts.held.bits.size ? `<g>${heldMove}${draw(parts.held)}${tint}${page}</g>` : ''
+  const sideHeld = parts.side.bits.size ? `<g>${sideMove}${draw(parts.side)}${writing}</g>` : ''
+  const reach = draw(parts.grip) + draw(parts.reach)
+  if (motion === 'shell' && pose === 'links' && loop) {
+    // Arm, claw and wrench crank as one, a pixel round a small square, the arm keeping its shape;
+    // the wrench turns at the grip. The shoulder overlaps the body's plain edge, so no gap opens.
+    const tuck = part()
+    for (const row of [12, 13, 14]) put(tuck, 21, row, 'b')
+    for (const key of parts.body.bits.keys()) tuck.ground.delete(key)
+    const crank = steps([[px(0, 0), 0.25], [px(1, 0), 0.25], [px(1, 1), 0.25], [px(0, 1), 0.25]])
+    return `<g>${xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${arms}${lens}${sideHeld}<g>${crank}${draw(tuck)}${reach}${held}</g></g>${around}</g>`
+  }
+  // The legs stay on the ground; the body, with its arms and what it holds, steps above them.
+  return `<g>${xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${arms}${reach}${lens}${held}${sideHeld}</g>${around}</g>`
 }
 let lensCount = 0
+
+/**
+ * The big crab through a walk still to come: a crab for each landing, shown from it on, so the
+ * splotches come one by one with no new drawing. `timeline[0]` is now, at `t` 0 (milliseconds).
+ */
+export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timeline: { t: number; landed: string[] }[], loop?: Clock, motion: Motion = 'calm'): string {
+  const steps = loop ? timeline : timeline.slice(0, 1)
+  const one = (landed: string[]) => bigCrab(x, y, u, pose, landed, loop, motion)
+  if (steps.length === 1) return one(steps[0]!.landed)
+  const total = steps[steps.length - 1]!.t
+  const at = (t: number) => (t / total).toFixed(4)
+  return steps
+    .map((step, k) => {
+      const next = steps[k + 1]
+      const show =
+        k === 0
+          ? `values="1;0" keyTimes="0;${at(next!.t)}"`
+          : next
+            ? `values="0;1;0" keyTimes="0;${at(step.t)};${at(next.t)}"`
+            : `values="0;1" keyTimes="0;${at(step.t)}"`
+      return `<g opacity="${k === 0 ? 1 : 0}"><animate attributeName="opacity" calcMode="discrete" ${show} dur="${r1(total / 1000)}s" fill="freeze"/>${one(step.landed)}</g>`
+    })
+    .join('')
+}

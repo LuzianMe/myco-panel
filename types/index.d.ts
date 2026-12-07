@@ -32,6 +32,8 @@ declare module 'claude-code' {
       crabSettled: Shaped<number>
       /** Bumped a few times a second while the crab walks on a terminal, which plays no animation. */
       crabTick: Shaped<number>
+      /** What Claude did last in the running turn, for the big crab's working pose. */
+      activity: Shaped<'thinking' | 'reading' | 'searching' | 'editing' | 'shell'>
     }
   }
 }
