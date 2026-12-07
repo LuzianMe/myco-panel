@@ -211,8 +211,8 @@ const CRAB = [
   'aabebbbbbebrr',
   'aabebbbbbebrr',
   '..bxbbbbbxb..',
-  '..5.6...7.8..',
-  '..5.6...7.8..',
+  '...5.6.7.8...',
+  '...5.6.7.8...',
 ]
 
 /** The crab's colors, place by place: each leg, each arm, the body's speckles or patches, the cap's parts. */
@@ -616,9 +616,8 @@ const BIG_BASE = [
   '...b1bbbbbbbbb1b...',
   '...b11bbbbbbbbbb...',
   '...bbbbbbbbbbbbb...',
-  '...ll.ll...ll.ll...',
-  '...55.l6...7l.88...',
-  '...l5.66...77.8l...',
+  '....l.l.....l.l....',
+  '....5.6.....7.8....',
 ]
 /** Where the body sits on the pose's canvas, and the canvas size. */
 const BIG_AT = { row: 4, col: 6 }
@@ -627,8 +626,8 @@ const BIG_SIZE = { rows: 23, cols: 31 }
 type Layer = { row: number; col: number; art: string[]; piece?: 'side' }
 /** Where the eyes sit: the top-left pixel of each 2 by 3 eye. */
 type Face = { row: number; left: number; right: number }
-// A free arm, a nub that can wave: A left, R right.
-const arm = (row: number, col: number, ch = 'A'): Layer => ({ row, col, art: [ch.repeat(3), ch.repeat(3)] })
+// A free arm, a nub that can wave: A left, R right. Two by two on the body's fifth and sixth rows, as Claude's.
+const arm = (row: number, col: number, ch = 'A'): Layer => ({ row, col, art: [ch.repeat(2), ch.repeat(2)] })
 
 /** One pose a tab, and one for thinking: reading, looking things over, writing, at work with the tools. */
 export const POSES = {
@@ -640,11 +639,13 @@ export const POSES = {
     // Both eyes are the crab's; the lens shows the one under it larger, wherever the lens is.
     face: { row: 12, left: 10, right: 17 },
     layers: [
-      arm(14, 6),
+      arm(15, 7),
+      // The lens held out in front by its handle, which runs from the rim through the right claw: an arm
+      // like the left one, at the same height, so it reads as held.
       {
         row: 9,
-        col: 14,
-        art: ['..mmmmm..', '.mhoooom.', 'mhoooooom', 'mooooooom', 'mooooooom', 'mooooooom', 'mooooooom', '.mooooom.', '..mmmmmt.', '........tt', '.......rrt', '.......rrr'],
+        col: 12,
+        art: ['..mmmmm', '.mhoooom', 'mhoooooom', 'mooooooom', 'mooooooom', 'mooooooom', 'mooooooom.RR', '.mooooomttRRt', '..mmmmm'],
       },
     ],
   },
@@ -659,7 +660,7 @@ export const POSES = {
   links: {
     face: { row: 13, left: 12, right: 18 },
     layers: [
-      arm(14, 6),
+      arm(15, 7),
       // A short arm: the wrench held close, just off the cap's edge.
       { row: 3, col: 22, art: ['..mm.mm', '..mm.mm', '..mmmmm', '...mmm.', '....m..', '....m..', '....m..', '...br..', '..brr..', '.bbr...', 'rbb....', 'bb.....'] },
       { row: 2, col: 30, art: ['h'] },
@@ -668,12 +669,12 @@ export const POSES = {
   },
   think: {
     face: { row: 13, left: 11, right: 17 },
-    layers: [arm(14, 6), arm(14, 22, 'R')],
+    layers: [arm(15, 7), arm(15, 22, 'R')],
   },
   // Nothing held, both arms free: beside the map.
   idle: {
     face: { row: 13, left: 11, right: 17 },
-    layers: [arm(14, 6), arm(14, 22, 'R')],
+    layers: [arm(15, 7), arm(15, 22, 'R')],
   },
 } satisfies Record<string, { face: Face; layers: Layer[] }>
 export type Pose = keyof typeof POSES
@@ -831,8 +832,8 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       else if (ch === 'A') put(parts.armL, i, j, ch)
       else if (ch === 'R') put(parts.armR, i, j, ch)
       else if (j >= legRow && 'l5678'.includes(ch)) {
-        // Legs 1 and 3 step together, then 2 and 4.
-        const leg = [3, 6, 11, 14].findIndex(at => i - BIG_AT.col - at <= 1)
+        // Legs 1 and 3 step together, then 2 and 4. Thin and in from the body's sides, as Claude's are.
+        const leg = [4, 6, 12, 14].findIndex(at => i - BIG_AT.col <= at)
         put(leg % 2 ? parts.legsB : parts.legsA, i, j, ch)
       } else put(parts.body, i, j, ch)
     }),
