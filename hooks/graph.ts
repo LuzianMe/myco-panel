@@ -344,7 +344,11 @@ const crabFit = (w: number, h: number) => Math.min(10, Math.floor(Math.min((w - 
 
 /** The big crab at rest, in idle, standing on the floor of `area` (bottom right). */
 function idleCrab(graph: Graph, scene: Scene, area: Box): string {
-  const u = crabFit(area.w, area.h)
+  // The map is drawn zoomed; the crab is drawn in screen pixels, so each of its pixels covers whole ones and no seam
+  // shows between its parts.
+  const k = scene.width / Math.round(scene.width / ZOOM)
+  const box = { x: area.x * k, y: area.y * k, w: area.w * k, h: area.h * k }
+  const u = crabFit(box.w, box.h)
   if (u < 3) return ''
   const [cw, ch] = [(BIG.cols + 2) * u, (BIG.rows + 2) * u]
   const now = scene.now
@@ -352,7 +356,8 @@ function idleCrab(graph: Graph, scene: Scene, area: Box): string {
   const timeline = crabTimeline(graph, scene.steps ?? [], now)
   const doing = scene.isRunning && scene.activity ? scene.activity : undefined
   const pose = doing && doing in WORKING ? WORKING[doing as keyof typeof WORKING] : 'idle'
-  return bigCrabWalk(Math.round(area.x + area.w - cw - u), Math.round(area.y + area.h - ch - 4), u, pose, timeline, loop, doing ?? 'calm')
+  const crab = bigCrabWalk(Math.round(box.x + box.w - cw - u), Math.round(box.y + box.h - ch - 4), u, pose, timeline, loop, doing ?? 'calm')
+  return `<g transform="scale(${(1 / k).toFixed(6)})">${crab}</g>`
 }
 
 /**
