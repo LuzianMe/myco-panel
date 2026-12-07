@@ -1,7 +1,7 @@
 // Pure: reads links and areas out of note texts, picks what to draw, draws the SVG.
 import type { Graph, GraphNote, Used } from '../types'
 import {
-  BIG, bigCrabWalk, CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, type Palette, rooted, settling, shade, spell,
+  BIG, GAZES, bigCrabLooks, bigCrabWalk, eyesAt, CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, type Palette, rooted, settling, shade, spell,
   spellWidth, sponge, trace, type Bits, type Motion,
 } from './pixel'
 
@@ -202,6 +202,8 @@ export type Scene = {
   fresh?: { text: string; isStale: boolean }
   /** The latest commits, newest first, with their age. */
   changes?: { subject: string; age: string }[]
+  /** While the person types and Claude rests: how far along its line the caret is, 0 to 1, for the big crab to watch. */
+  typing?: number
 }
 
 const VERB: Record<Used['use'], string> = { edited: 'Editing', read: 'Reading', searched: 'Searching', shell: 'Shell on' }
@@ -229,7 +231,9 @@ export function tipsOf(svg: string): string {
   const hits = (svg.match(/<(text|rect)\b[^>]*data-tip=""[^>]*>[\s\S]*?<\/\1>/g) ?? []).map(one =>
     one.replace(/ fill="[^"]*"/, ' fill="#000"').replace(/ stroke="[^"]*"/, '').replace(/^<(text|rect)\b/, '<$1 fill-opacity="0"'),
   )
-  return `${head}${hits.join('')}</svg>`
+  const from = svg.indexOf(GAZE_FROM)
+  const looks = from < 0 ? '' : svg.slice(from + GAZE_FROM.length, svg.indexOf(GAZE_TO))
+  return `${head}${looks}${hits.join('')}</svg>`
 }
 type Box = { x: number; y: number; w: number; h: number }
 
@@ -342,22 +346,65 @@ export const WORKING = { thinking: 'think', reading: 'used', searching: 'look', 
 
 const crabFit = (w: number, h: number) => Math.min(10, Math.floor(Math.min((w - 8) / (BIG.cols + 6), (h - 8) / (BIG.rows + 2))))
 
-/** The big crab at rest, in idle, standing on the floor of `area` (bottom right). */
-function idleCrab(graph: Graph, scene: Scene, area: Box): string {
+/** The big crab at rest, in idle, standing on the floor of `area`: at its right, or in the middle. */
+function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middle' = 'right'): string {
   // The map is drawn zoomed; the crab is drawn in screen pixels, so each of its pixels covers whole ones and no seam
   // shows between its parts.
   const k = scene.width / Math.round(scene.width / ZOOM)
   const box = { x: area.x * k, y: area.y * k, w: area.w * k, h: area.h * k }
-  const u = crabFit(box.w, box.h)
+  // As big as the box takes with every pose's canvas whole (what it holds reaches a pixel past each side), sized once in
+  // screen pixels: sized in the map's units first and again here, it came out a size or two smaller.
+  const across = BIG.cols + (align === 'middle' ? 2 : 4)
+  const u = Math.min(10, Math.floor(Math.min((box.w - 4) / across, (box.h - 8) / (BIG.rows + 2))))
   if (u < 3) return ''
   const [cw, ch] = [(BIG.cols + 2) * u, (BIG.rows + 2) * u]
+  const x = align === 'middle' ? Math.round(box.x + (box.w - BIG.cols * u) / 2) : Math.round(box.x + box.w - cw - u)
+  const y = Math.round(box.y + box.h - ch - 4)
   const now = scene.now
   const loop = scene.isStill ? undefined : (seconds: number, offset = 0) => `begin="-${n((now / 1000 + offset) % seconds)}s" dur="${seconds}s" repeatCount="indefinite"`
   const timeline = crabTimeline(graph, scene.steps ?? [], now)
   const doing = scene.isRunning && scene.activity ? scene.activity : undefined
   const pose = doing && doing in WORKING ? WORKING[doing as keyof typeof WORKING] : 'idle'
-  const crab = bigCrabWalk(Math.round(box.x + box.w - cw - u), Math.round(box.y + box.h - ch - 4), u, pose, timeline, loop, doing ?? 'calm')
-  return `<g transform="scale(${(1 / k).toFixed(6)})">${crab}</g>`
+  // At rest with no walk to come, the crab watches: the caret while the person types, the pointer over the pane.
+  const isWatching = pose === 'idle' && loop !== undefined && timeline.length === 1
+  const eyes = eyesAt('idle')
+  const [ex, ey] = [x + eyes.col * u, y + eyes.row * u]
+  // The prompt box is left of the pane and about level with its foot: the caret's start far left, its end near.
+  const typed = isWatching && scene.typing !== undefined ? toward(-40 - (1 - scene.typing) * 520 - ex, scene.height - 24 - ey) : undefined
+  const crab = bigCrabWalk(x, y, u, pose, timeline, loop, doing ?? 'calm', typed)
+  const scale = `scale(${(1 / k).toFixed(6)})`
+  return `<g transform="${scale}">${crab}</g>` + (isWatching ? GAZE_FROM + `<g transform="${scale}">${looking(ex, ey, u, x, y, timeline[0]!.landed)}</g>` + GAZE_TO : '')
+}
+
+/** The way from the eyes to a point `dx, dy` away, as GAZES counts it. */
+const toward = (dx: number, dy: number) => GAZES[(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8]
+
+/** Where the crab's looks start and end in a map drawing: only the tooltips' frame shows them. */
+const GAZE_FROM = '<!--gaze-->'
+const GAZE_TO = '<!--/gaze-->'
+
+/**
+ * The crab's eyes following the pointer, for the interactive frame alone: a wedge for each way it can look, out from
+ * between its eyes, and over the crab itself a happy face. Hovering one shows that face; no redraw, nothing moves
+ * when the pointer is off the pane.
+ */
+function looking(ex: number, ey: number, u: number, x: number, y: number, landed: string[]): string {
+  const far = 5000
+  const at = (angle: number) => `${n(ex + far * Math.cos(angle))} ${n(ey + far * Math.sin(angle))}`
+  const wedges = GAZES.map((_, k) => {
+    const a = (k * Math.PI) / 4
+    return `<path class="z${k}" d="M${n(ex)} ${n(ey)}L${at(a - Math.PI / 8)}L${at(a + Math.PI / 8)}Z" fill="#000" fill-opacity="0"/>`
+  }).join('')
+  const self = `<circle class="z${GAZES.length}" cx="${n(ex)}" cy="${n(ey + 2 * u)}" r="${n(9 * u)}" fill="#000" fill-opacity="0"/>`
+  const looks = [...GAZES, 'happy' as const]
+  const style = `<style>.gz{display:none}${looks.map((_, k) => `.z${k}:hover~.g${k}`).join(',')}{display:inline}</style>`
+  return style + wedges + self + bigCrabLooks(x, y, u, 'idle', landed, looks)
+}
+
+/** A map drawing without the crab's looks, for the image under the tooltips' frame. */
+export const mapOf = (svg: string): string => {
+  const from = svg.indexOf(GAZE_FROM)
+  return from < 0 ? svg : svg.slice(0, from) + svg.slice(svg.indexOf(GAZE_TO) + GAZE_TO.length)
 }
 
 /**
@@ -801,7 +848,7 @@ export function draw(graph: Graph, scene: Scene): string {
   let out = ''
   for (const coarse of [1, 1.5, 2.2, 3.2]) {
     out = drawAt(graph, scene, coarse)
-    if (out.length <= LIMIT) break
+    if (mapOf(out).length <= LIMIT) break
   }
   return out
 }
@@ -871,7 +918,7 @@ function drawAt(graph: Graph, scene: Scene, coarse: number): string {
     const isThin = floor >= 150 && crabFit(W, floor) >= 3
     const room = isThin ? W : full
     out += isThin ? colony(graph, scene, { x: 0, y: 24, w: W, h: room }, coarse) : grown(graph, scene, { x: 0, y: 24, w: W, h: room }, coarse)
-    if (isThin) out += idleCrab(graph, scene, { x: (W - (BIG.cols + 2) * crabFit(W, floor)) / 2 - 4, y: H - 22 - floor, w: (BIG.cols + 2) * crabFit(W, floor) + 8, h: floor })
+    if (isThin) out += idleCrab(graph, scene, { x: 0, y: H - 22 - floor, w: W, h: floor }, 'middle')
     out += story(graph, scene, { x: left, y: 26 + room, w: wide, h: card })
     out += recent(graph, scene, { x: left + 4, y: 26 + room + card + 4, w: wide - 4, h: shown * 19 }, shown)
     if (extra) out += changed(scene, { x: left, y: 26 + room + card + 6 + shown * 19, w: wide, h: extra })

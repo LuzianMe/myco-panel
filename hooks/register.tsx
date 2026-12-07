@@ -25,7 +25,7 @@ import {
   type Layout,
 } from './notes'
 import { cells } from './cells'
-import { areasOf, buildGraph, crabTimeline, draw, PALETTE, settleAt, tipsOf, WORKING, type Step } from './graph'
+import { areasOf, buildGraph, crabTimeline, draw, mapOf, PALETTE, settleAt, tipsOf, WORKING, type Step } from './graph'
 import { changePages, drawBuddy, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
 const PANE = 'myco-panel'
@@ -65,6 +65,8 @@ const ACTIVITY: Record<string, Activity> = {
   Bash: 'shell',
 }
 const pageAtom = atom({ plugin: 'myco-panel', key: 'page' } as const, 0, { shape: 'page-1' })
+// While the person types: how far along its line the caret is, in sixths, for the big crab to watch; -1 when not typing.
+const typingAtom = atom({ plugin: 'myco-panel', key: 'typing' } as const, -1, { shape: 'typing-1' })
 
 /** A desktop pane's cell, in CSS pixels, as measured on a screenshot: only the drawing's shape depends on it. */
 const ROW_PX = 20
@@ -82,6 +84,11 @@ let ticking = false
 let settling = 0
 // The redraw already asked for when the big crab's last splotch is on.
 let buddySettle = 0
+// When the person last typed, and whether a look back is already asked for.
+let typedAt = 0
+let isTypingTimed = false
+/** How long after the last key the crab stops watching the caret. */
+const TYPING_MS = 2500
 /** The map address given at install, used while a repository has none saved of its own. */
 let installMap = ''
 
@@ -89,6 +96,25 @@ let running = false
 let again = false
 
 const homeOf = async ($: EngineInterface) => (await $.env.get('HOME')) ?? ''
+
+/** A key in the prompt box: the crab at rest on the map looks along the line to the caret, then back after a while. */
+async function typed($: EngineInterface, text: string, cursor: number): Promise<void> {
+  if ((await read($, runningAtom)) || (await read($, viewAtom)) !== 'map') return
+  typedAt = await $.clock.now()
+  // About 72 characters fill a line of the prompt box.
+  const column = cursor - (text.lastIndexOf('\n', cursor - 1) + 1)
+  const sixths = Math.round(Math.min(1, column / 72) * 6)
+  if ((await read($, typingAtom)) !== sixths) await update($, typingAtom, () => sixths)
+  if (isTypingTimed) return
+  isTypingTimed = true
+  const check = async (): Promise<void> => {
+    const left = typedAt + TYPING_MS - (await $.clock.now())
+    if (left > 0) return void $.clock.after(left, () => void check())
+    isTypingTimed = false
+    await update($, typingAtom, () => -1)
+  }
+  $.clock.after(TYPING_MS, () => void check())
+}
 
 async function layoutAt($: EngineInterface, root: string): Promise<Layout | undefined> {
   const conf = await $.fs.read(`${root}/${CONF}`).catch(() => undefined)
@@ -373,9 +399,17 @@ export const register: Register = (on, options) => {
     return ran
   })
 
+  // The crab at rest watches the caret while the person types (map only; a redraw only when its look changes).
+  on('prompt.edit', async ($, e, next) => {
+    const box = await next(e)
+    if (!isStill) $.clock.after(0, () => void typed($, box.text, box.cursor))
+    return box
+  })
+
   on('turn.start', async ($, e, next) => {
     // A subagent's start is part of the request already running.
     if (!e.agentId) {
+      await update($, typingAtom, () => -1)
       await update($, runningAtom, () => true)
       await update($, activityAtom, () => 'thinking')
       await update($, trailAtom, () => [])
@@ -556,6 +590,7 @@ export const register: Register = (on, options) => {
       // While the crab walks, the same drawing stays: each new one restarts the walk from a moment
       // ago and the crab steps back. What changed meanwhile shows when it stops.
       const activity = isRunning ? await read($, activityAtom) : 'thinking'
+      const typing = await read($, typingAtom)
       const shape = `${width}x${height} ${isRunning} ${activity}`
       const isWalking = !isStill && rest > now
       const map =
@@ -580,6 +615,7 @@ export const register: Register = (on, options) => {
             checkedAt: status?.checkedAt ?? '',
             toLookAt: status?.items.length,
             ask,
+            typing: typing >= 0 && !isRunning ? typing / 6 : undefined,
           })
       held = isWalking ? { until: rest, shape, source: map } : undefined
       colony = (
@@ -588,7 +624,7 @@ export const register: Register = (on, options) => {
           <Svg
             width={width}
             height={height}
-            source={map}
+            source={mapOf(map)}
             alt={`Note network: ${graph.notes.length} current notes, ${used.length} used`}
           />
           <Box position="absolute" top={0} left={0}>

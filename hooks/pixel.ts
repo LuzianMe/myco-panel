@@ -722,6 +722,9 @@ const FACES: Record<string, { l: Px; r: Px }> = {
   up: { l: box(0, -1), r: box(0, -1) },
   upLeft: { l: box(-1, -1), r: box(-1, -1) },
   upRight: { l: box(1, -1), r: box(1, -1) },
+  down: { l: box(0, 1), r: box(0, 1) },
+  downLeft: { l: box(-1, 1), r: box(-1, 1) },
+  downRight: { l: box(1, 1), r: box(1, 1) },
   closed: { l: [[0, 2], [1, 2]], r: [[0, 2], [1, 2]] },
   happy: { l: [[-1, 1], [0, 0], [1, 0], [2, 1]], r: [[-1, 1], [0, 0], [1, 0], [2, 1]] },
   squint: { l: [[0, 0], [1, 1], [0, 2]], r: [[1, 0], [0, 1], [1, 2]] },
@@ -798,7 +801,7 @@ const SCRIPTS: Record<Motion, Script> = {
  * notes it has landed on, oldest first, place by place as the small crab is. With `loop` it moves to
  * `motion`'s pattern: its own body, eyes, arms and legs in whole pixels, the things it holds freely.
  */
-export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: string[], loop?: Clock, motion: Motion = 'calm'): string {
+export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: string[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName): string {
   const p = soaked(landed)
   const colors: Record<string, string> = {
     c: p.cap, d: shade(p.cap, -0.22), w: p.spot, g: p.gill, b: p.body,
@@ -875,7 +878,8 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     return paint(bits, [GROUND], x - u, y - u, u)
   }
   const faces = (() => {
-    const frames = loop ? script.face : [['open', 1] as [FaceName, number]]
+    // Looking at something: the eyes stay on it.
+    const frames = gaze ? [[gaze, 1] as [FaceName, number]] : loop ? script.face : [['open', 1] as [FaceName, number]]
     const names = [...new Set(frames.map(f => f[0]))]
     if (names.length === 1) return eyes(names[0]!)
     const total = frames.reduce((sum, f) => sum + f[1], 0)
@@ -1016,13 +1020,54 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
 }
 let lensCount = 0
 
+/** Where the big crab's eyes look, by the direction of what it looks at: east first, then a step at a time clockwise. */
+export const GAZES = ['right', 'downRight', 'down', 'downLeft', 'left', 'upLeft', 'up', 'upRight'] as const satisfies readonly FaceName[]
+
+/** The middle between the big crab's eyes in `pose`, in its pixels from its top-left. */
+export function eyesAt(pose: Pose): { col: number; row: number } {
+  const face = POSES[pose].face
+  return { col: (face.left + face.right + 2) / 2, row: face.row + 1.5 }
+}
+
+/**
+ * The big crab's eyes looking each of `looks`' ways, one group each (classed `gz g<k>`), drawn over its
+ * moving face: each covers the eyes' room with the body as painted there and the eyes looking that way.
+ * Nothing in it moves, so the frame it is drawn in never changes with the time: the room is a pixel
+ * taller than any face, so it hides the face under it through the body's hop too. Hidden until a style
+ * shows one; the pointer passes through them.
+ */
+export function bigCrabLooks(x: number, y: number, u: number, pose: Pose, landed: string[], looks: readonly FaceName[]): string {
+  const p = soaked(landed)
+  const colors: Record<string, string> = { c: p.cap, d: shade(p.cap, -0.22), w: p.spot, g: p.gill, b: p.body, 1: p.speck, a: p.armL, r: p.armR, A: p.armL, R: p.armR }
+  const keys = Object.keys(colors)
+  const palette = [GROUND, ...keys.map(k => colors[k]!)]
+  const { solid, face } = poseArt(pose)
+  // Every face at rest moves the eyes a pixel at most, and the body hops a pixel: a column left, two right, a row up, three down.
+  const room: Bits = new Map()
+  for (const left of [face.left, face.right])
+    for (let c = -1; c <= 2; c++)
+      for (let r = -1; r <= 3; r++) {
+        const ch = solid[face.row + r]?.[left + c] ?? '.'
+        if (ch in colors) set(room, left + c + 1, face.row + r + 1, keys.indexOf(ch) + 1)
+      }
+  const under = paint(room, palette, x - u, y - u, u)
+  return looks
+    .map((name, k) => {
+      const bits: Bits = new Map()
+      for (const [c, r] of FACES[name]!.l) set(bits, face.left + c + 1, face.row + r + 1, 0)
+      for (const [c, r] of FACES[name]!.r) set(bits, face.right + c + 1, face.row + r + 1, 0)
+      return `<g class="gz g${k}" pointer-events="none">${under}${paint(bits, [GROUND], x - u, y - u, u)}</g>`
+    })
+    .join('')
+}
+
 /**
  * The big crab through a walk still to come: a crab for each landing, shown from it on, so the
  * splotches come one by one with no new drawing. `timeline[0]` is now, at `t` 0 (milliseconds).
  */
-export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timeline: { t: number; landed: string[] }[], loop?: Clock, motion: Motion = 'calm'): string {
+export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timeline: { t: number; landed: string[] }[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName): string {
   const steps = loop ? timeline : timeline.slice(0, 1)
-  const one = (landed: string[]) => bigCrab(x, y, u, pose, landed, loop, motion)
+  const one = (landed: string[]) => bigCrab(x, y, u, pose, landed, loop, motion, gaze)
   if (steps.length === 1) return one(steps[0]!.landed)
   const total = steps[steps.length - 1]!.t
   const at = (t: number) => (t / total).toFixed(4)
