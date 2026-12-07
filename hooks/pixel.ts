@@ -733,7 +733,7 @@ const FACES: Record<string, { l: Px; r: Px }> = {
 export type FaceName = keyof typeof FACES
 
 /** How the big crab moves: calm at rest, and while Claude works a pattern for what it is doing. */
-export type Motion = 'calm' | 'thinking' | 'reading' | 'searching' | 'editing' | 'shell'
+export type Motion = 'calm' | 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'ready'
 
 /** A pattern: steps of whole pixels for the crab, frame by frame; its things held move freely. */
 type Script = {
@@ -789,6 +789,13 @@ const SCRIPTS: Record<Motion, Script> = {
   editing: {
     face: [['right', 1.1], ['closed', 0.12], ['right', 1.98], ['happy', 0.8]],
     body: [[0, 0, 3.2], [0, -1, 0.3], [0, 0, 0.5]],
+  },
+  // Done, and waiting for the person: a happy face, the right claw waving high, a double hop now and then;
+  // a speech bubble with a "!" above (drawn with the extras).
+  ready: {
+    face: [['happy', 1.6], ['open', 0.5], ['closed', 0.12], ['open', 0.4], ['happy', 1.43]],
+    body: [[0, 0, 0.9], [0, -1, 0.25], [0, 0, 0.2], [0, -1, 0.25], [0, 0, 2.45]],
+    armR: [[0, -3, 0.3], [0, -2, 0.3], [0, -3, 0.3], [0, -2, 0.3], [0, -3, 0.3], [0, -2, 0.3], [0, 0, 2.25]],
   },
   // At work: squinting with effort, the body (free arm and all) pushing down with each turn of the wrench.
   shell: {
@@ -880,7 +887,7 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   }
   const faces = (() => {
     // Looking at something: the eyes stay on it.
-    const frames = gaze ? [[gaze, 1] as [FaceName, number]] : loop ? script.face : [['open', 1] as [FaceName, number]]
+    const frames = gaze ? [[gaze, 1] as [FaceName, number]] : loop ? script.face : [[motion === 'ready' ? 'happy' : 'open', 1] as [FaceName, number]]
     const names = [...new Set(frames.map(f => f[0]))]
     if (names.length === 1) return eyes(names[0]!)
     const total = frames.reduce((sum, f) => sum + f[1], 0)
@@ -950,6 +957,19 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       pixels(cloud, CREAM, shown(0.6)) +
       [1.0, 1.5, 2.0].map((on, k) => pixels([[24 + k * 2, 1]], GROUND, shown(on, 3.0))).join('') +
       pixels([[26, -1], [26, 0], [26, 2]], GROUND, shown(3.0))
+  }
+  if (motion === 'ready') {
+    // A speech bubble up at the right with a "!", its tail toward the cap; it pops a little with each hop.
+    const bits: Bits = new Map()
+    ;['.ppppp.', 'ppppppp', 'ppppppp', 'ppppppp', 'ppppppp', 'ppppppp', '.ppppp.', '.pp....', 'p......'].forEach((row, r) =>
+      [...row].forEach((ch, c) => ch === 'p' && set(bits, 22 + c + 1, r + 1, 1)),
+    )
+    for (const r of [1, 2, 3, 5]) set(bits, 25 + 1, r + 1, 0)
+    const pop = loop
+      ? `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;0 ${r1(-u)};0 0;0 ${r1(-u)};0 0" keyTimes="0;.24;.3;.36;.42" ${loop(4.05)}/>`
+      : ''
+    // Its top rows stand above the crab's canvas, as the thinking bubble's do.
+    around += `<g>${pop}${paint(bits, [GROUND, CREAM], x - u, y - 6 * u, u)}</g>`
   }
   let page = ''
   if (loop && motion === 'reading' && pose === 'used') {
@@ -1032,12 +1052,11 @@ export function eyesAt(pose: Pose): { col: number; row: number } {
 
 /**
  * The big crab's eyes looking each of `looks`' ways, one group each (classed `gz g<k>`), drawn over its
- * moving face: each covers the eyes' room with the body as painted there and the eyes looking that way.
- * Nothing in it moves, so the frame it is drawn in never changes with the time: the room is a pixel
- * taller than any face, so it hides the face under it through the body's hop too. Hidden until a style
- * shows one; the pointer passes through them.
+ * moving face: each covers the eyes' room with the body as painted there and the eyes looking that way,
+ * and hops with the body on `loop`'s clock, as the crab at rest does. Hidden until a style shows one;
+ * the pointer passes through them.
  */
-export function bigCrabLooks(x: number, y: number, u: number, pose: Pose, landed: string[], looks: readonly FaceName[]): string {
+export function bigCrabLooks(x: number, y: number, u: number, pose: Pose, landed: string[], looks: readonly FaceName[], loop?: Clock): string {
   const p = soaked(landed)
   const colors: Record<string, string> = { c: p.cap, d: shade(p.cap, -0.22), w: p.spot, g: p.gill, b: p.body, 1: p.speck, a: p.armL, r: p.armR, A: p.armL, R: p.armR }
   const keys = Object.keys(colors)
@@ -1052,12 +1071,21 @@ export function bigCrabLooks(x: number, y: number, u: number, pose: Pose, landed
         if (ch in colors) set(room, left + c + 1, face.row + r + 1, keys.indexOf(ch) + 1)
       }
   const under = paint(room, palette, x - u, y - u, u)
+  // The body's hop at rest, frame for frame as bigCrab draws it.
+  const hop = SCRIPTS.calm.body ?? []
+  const total = hop.reduce((sum, f) => sum + f[2], 0)
+  let at = 0
+  const times = hop.map(f => ((at += f[2]) - f[2]) / total)
+  const step =
+    loop && hop.length > 1
+      ? `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="${hop.map(f => `${r1(f[0] * u)} ${r1(f[1] * u)}`).join(';')}" keyTimes="${times.map(t => t.toFixed(4)).join(';')}" ${loop(Math.round(total * 100) / 100)}/>`
+      : ''
   return looks
     .map((name, k) => {
       const bits: Bits = new Map()
       for (const [c, r] of FACES[name]!.l) set(bits, face.left + c + 1, face.row + r + 1, 0)
       for (const [c, r] of FACES[name]!.r) set(bits, face.right + c + 1, face.row + r + 1, 0)
-      return `<g class="gz g${k}" pointer-events="none">${under}${paint(bits, [GROUND], x - u, y - u, u)}</g>`
+      return `<g class="gz g${k}" pointer-events="none"><g>${step}${under}${paint(bits, [GROUND], x - u, y - u, u)}</g></g>`
     })
     .join('')
 }

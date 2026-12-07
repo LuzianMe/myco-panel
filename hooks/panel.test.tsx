@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { LIMIT, ZOOM, areasOf, buildGraph, crabColors, crabLook, crabTimeline, draw, layoutDots, pick, seat, strandsOf, legsOf, route, settleAt, tipsOf } from './graph'
+import { LIMIT, ZOOM, areasOf, buildGraph, crabColors, crabLook, crabTimeline, draw, layoutDots, mapOf, pick, sameLayer, seat, strandsOf, legsOf, route, settleAt, tipsOf } from './graph'
 import { PLACES, POSES, bigCrab, poseArt, shade, soaked, startPalette } from './pixel'
 import { cells } from './cells'
 import { brief, changePages, drawBuddy, drawChanges, wrap, drawLook, drawStrip, drawUsed, lookPages, usedPages } from './tables'
@@ -210,8 +210,25 @@ test('the colony reads links and areas, and draws', () => {
   const layer = tipsOf(draw(graph, long))
   expect(layer).toContain('<title>“a request far too long')
   expect(layer).toContain('fill-opacity="0"')
-  expect(layer.includes('<animate')).toBe(false)
-  expect(tipsOf(draw(graph, { ...long, now: 7000 }))).toBe(layer)
+  // Nothing moves in it but the crab at rest, which it holds whole while watching the pointer; a later drawing
+  // differs only in when that starts, so the frame already shown is kept and its clock runs on.
+  expect(tipsOf(draw(graph, { ...long, isStill: true })).includes('<animate')).toBe(false)
+  expect(sameLayer(tipsOf(draw(graph, { ...long, now: 7000 })), layer)).toBe(true)
+  const resting = tipsOf(draw(graph, { ...long, isRunning: false, isStill: false }))
+  if (resting.includes('class="gz')) {
+    expect(resting).toMatch(/class="gz g0" pointer-events="none"><g><animateTransform/)
+    // The crab watching the pointer is in the frame alone, its body and eyes on one clock; the image has none of it.
+    // (The big crab is the only group drawn in screen pixels, `<g transform="scale(`.)
+    expect(mapOf(draw(graph, { ...long, isRunning: false, isStill: false }))).not.toContain('<g transform="scale(')
+    expect(resting).toContain('<g transform="scale(')
+    expect(draw(graph, { ...long, isStill: true })).toContain('<g transform="scale(')
+  }
+  // Done and the person not back yet: the crab waves with a bubble instead of watching; once back, it watches again.
+  const waiting = draw(graph, { ...long, isRunning: false, isStill: false, isReady: true })
+  if (resting.includes('class="gz')) {
+    expect(tipsOf(waiting).includes('class="gz')).toBe(false)
+    expect(waiting).not.toBe(draw(graph, { ...long, isRunning: false, isStill: false }))
+  }
   // Whatever the pane's shape, the drawing is exactly that size and nothing is written below it.
   for (const [width, height] of [[860, 368], [860, 820], [432, 300], [300, 160]] as const) {
     const svg = draw(graph, { ...scene, width, height })

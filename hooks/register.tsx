@@ -25,7 +25,7 @@ import {
   type Layout,
 } from './notes'
 import { cells } from './cells'
-import { areasOf, buildGraph, crabTimeline, draw, mapOf, PALETTE, settleAt, tipsOf, WORKING, type Step } from './graph'
+import { areasOf, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
 import { changePages, drawBuddy, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
 const PANE = 'myco-panel'
@@ -66,6 +66,8 @@ const ACTIVITY: Record<string, Activity> = {
 }
 const pageAtom = atom({ plugin: 'myco-panel', key: 'page' } as const, 0, { shape: 'page-1' })
 // While the person types: how far along its line the caret is, in sixths, for the big crab to watch; -1 when not typing.
+// A turn has ended and the person has done nothing since that the panel can see: the big crab waves, ready.
+const readyAtom = atom({ plugin: 'myco-panel', key: 'isReady' } as const, false, { shape: 'ready-1' })
 const typingAtom = atom({ plugin: 'myco-panel', key: 'typing' } as const, -1, { shape: 'typing-1' })
 
 /** A desktop pane's cell, in CSS pixels, as measured on a screenshot: only the drawing's shape depends on it. */
@@ -89,6 +91,8 @@ let typedAt = 0
 let isTypingTimed = false
 /** How long after the last key the crab stops watching the caret. */
 const TYPING_MS = 2500
+// The tooltips' layer as last drawn: kept while a new one differs only in when its animations start (sameLayer).
+let layer = ''
 /** The map address given at install, used while a repository has none saved of its own. */
 let installMap = ''
 
@@ -97,8 +101,14 @@ let again = false
 
 const homeOf = async ($: EngineInterface) => (await $.env.get('HOME')) ?? ''
 
+/** The person did something the panel can see: the big crab is no longer waiting for them. */
+async function back($: EngineInterface): Promise<void> {
+  if (await read($, readyAtom)) await update($, readyAtom, () => false)
+}
+
 /** A key in the prompt box: the crab at rest on the map looks along the line to the caret, then back after a while. */
 async function typed($: EngineInterface, text: string, cursor: number): Promise<void> {
+  await back($)
   if ((await read($, runningAtom)) || (await read($, viewAtom)) !== 'map') return
   typedAt = await $.clock.now()
   // About 72 characters fill a line of the prompt box.
@@ -406,10 +416,21 @@ export const register: Register = (on, options) => {
     return box
   })
 
+  // Scrolling the pane, or the window coming back into focus while the crab waits, is the person back.
+  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
+    $.clock.after(0, () => void back($))
+    return next(e)
+  })
+  on('ui.message', async ($, e) => {
+    if (e.element === 'focus' && e.data === 'back') await back($)
+    return {}
+  })
+
   on('turn.start', async ($, e, next) => {
     // A subagent's start is part of the request already running.
     if (!e.agentId) {
       await update($, typingAtom, () => -1)
+      await update($, readyAtom, () => false)
       await update($, runningAtom, () => true)
       await update($, activityAtom, () => 'thinking')
       await update($, trailAtom, () => [])
@@ -427,6 +448,7 @@ export const register: Register = (on, options) => {
       const at = await $.clock.now()
       await update($, endedAtom, () => at)
       await update($, runningAtom, () => false)
+      await update($, readyAtom, () => true)
       // The crab stayed put while Claude worked; now it walks the turn's notes in the order first used.
       // Walking while the map is redrawn on every tool call made it jump and repeat itself.
       const trail = await read($, trailAtom)
@@ -571,6 +593,7 @@ export const register: Register = (on, options) => {
     let colony = null
     if (view === 'map' && e.surface !== 'terminal' && graph && graph.notes.length > 0) {
       const { Svg } = $.ui.resolve(e)
+      const Client = e.surface === 'desktop' ? $.ui.resolve(e).Client : undefined
       // Rows left for the drawing once the lines above it have theirs.
       // Never taller than the pane, so nothing needs scrolling: the tabs take two rows, a problem line one more.
       // A narrow pane wraps the tabs onto a second line: about 8 px a letter and 34 more for each tab's padding and
@@ -591,6 +614,7 @@ export const register: Register = (on, options) => {
       // ago and the crab steps back. What changed meanwhile shows when it stops.
       const activity = isRunning ? await read($, activityAtom) : 'thinking'
       const typing = await read($, typingAtom)
+      const isReady = await read($, readyAtom)
       const shape = `${width}x${height} ${isRunning} ${activity}`
       const isWalking = !isStill && rest > now
       const map =
@@ -616,8 +640,11 @@ export const register: Register = (on, options) => {
             toLookAt: status?.items.length,
             ask,
             typing: typing >= 0 && !isRunning ? typing / 6 : undefined,
+            isReady,
           })
       held = isWalking ? { until: rest, shape, source: map } : undefined
+      const tips = tipsOf(map)
+      if (!sameLayer(tips, layer)) layer = tips
       colony = (
         <Box position="relative">
           {/* An image: it changes on every redraw, and a frame would flash each time. */}
@@ -628,8 +655,10 @@ export const register: Register = (on, options) => {
             alt={`Note network: ${graph.notes.length} current notes, ${used.length} used`}
           />
           <Box position="absolute" top={0} left={0}>
-            <Svg width={width} height={height} source={tipsOf(map)} alt="" isInteractive />
+            <Svg width={width} height={height} source={layer} alt="" isInteractive />
           </Box>
+          {/* While the crab waits: a cell that hears the window coming back into focus. */}
+          {Client && isReady && !isRunning ? <Client key="focus" module="./focus.tsx" width={1} height={1} /> : null}
         </Box>
       )
     }
@@ -826,6 +855,7 @@ export const register: Register = (on, options) => {
       if (sheet) buddy = <Svg width={Math.min(width, 720)} height={sheet.height} source={sheet.source} alt="" />
     }
     const show = (next: 'map' | 'used' | 'look' | 'changes' | 'links') => async () => {
+      await back($)
       await update($, pageAtom, () => 0)
       await update($, viewAtom, () => next)
     }
@@ -841,7 +871,7 @@ export const register: Register = (on, options) => {
           {tab('look', tabNames.look)}
           {tab('changes', tabNames.changes)}
           {tab('links', tabNames.links)}
-          <Button key="refresh" plain dimColor label="↻" onPress={() => refresh($)} />
+          <Button key="refresh" plain dimColor label="↻" onPress={async () => (await back($), refresh($))} />
         </Box>
         {status?.problem ? <Text color="warning">{status.problem}</Text> : null}
 

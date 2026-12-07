@@ -204,6 +204,8 @@ export type Scene = {
   changes?: { subject: string; age: string }[]
   /** While the person types and Claude rests: how far along its line the caret is, 0 to 1, for the big crab to watch. */
   typing?: number
+  /** A turn has ended and the person has done nothing since: the big crab shows it is ready for them. */
+  isReady?: boolean
 }
 
 const VERB: Record<Used['use'], string> = { edited: 'Editing', read: 'Reading', searched: 'Searching', shell: 'Shell on' }
@@ -366,20 +368,27 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   const doing = scene.isRunning && scene.activity ? scene.activity : undefined
   const pose = doing && doing in WORKING ? WORKING[doing as keyof typeof WORKING] : 'idle'
   // At rest with no walk to come, the crab watches: the caret while the person types, the pointer over the pane.
-  const isWatching = pose === 'idle' && loop !== undefined && timeline.length === 1
+  // Done with nothing to walk, and the person not back yet: it waves, ready for them; it watches again once they are.
+  const isReady = pose === 'idle' && !scene.isRunning && scene.isReady === true && timeline.length === 1
+  const atRest = pose === 'idle' && loop !== undefined && timeline.length === 1 && !isReady
   const eyes = eyesAt('idle')
   const [ex, ey] = [x + eyes.col * u, y + eyes.row * u]
   // The prompt box is left of the pane and about level with its foot: the caret's start far left, its end near.
-  const typed = isWatching && scene.typing !== undefined ? toward(-40 - (1 - scene.typing) * 520 - ex, scene.height - 24 - ey) : undefined
-  const crab = bigCrabWalk(x, y, u, pose, timeline, loop, doing ?? 'calm', typed)
+  const typed = atRest && scene.typing !== undefined ? toward(-40 - (1 - scene.typing) * 520 - ex, scene.height - 24 - ey) : undefined
+  const crab = bigCrabWalk(x, y, u, pose, timeline, loop, doing ?? (isReady ? 'ready' : 'calm'), typed)
   const scale = `scale(${(1 / k).toFixed(6)})`
-  return `<g transform="${scale}">${crab}</g>` + (isWatching ? GAZE_FROM + `<g transform="${scale}">${looking(ex, ey, u, x, y, timeline[0]!.landed)}</g>` + GAZE_TO : '')
+  // At rest and not watching the caret, it watches the pointer: the whole crab is drawn in the tooltips' frame then,
+  // its looks over it, so its eyes and body keep one clock. Drawn in the image under the frame and looks in the
+  // frame, the two clocks started apart and the eyes lagged the body's hop.
+  if (atRest && typed === undefined)
+    return GAZE_FROM + `<g transform="${scale}">${crab}${looking(ex, ey, u, x, y, timeline[0]!.landed, loop)}</g>` + GAZE_TO
+  return `<g transform="${scale}">${crab}</g>`
 }
 
 /** The way from the eyes to a point `dx, dy` away, as GAZES counts it. */
 const toward = (dx: number, dy: number) => GAZES[(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8]
 
-/** Where the crab's looks start and end in a map drawing: only the tooltips' frame shows them. */
+/** Where the crab watching the pointer starts and ends in a map drawing (the crab and its looks): only the tooltips' frame shows it. */
 const GAZE_FROM = '<!--gaze-->'
 const GAZE_TO = '<!--/gaze-->'
 
@@ -388,7 +397,7 @@ const GAZE_TO = '<!--/gaze-->'
  * between its eyes, and over the crab itself a happy face. Hovering one shows that face; no redraw, nothing moves
  * when the pointer is off the pane.
  */
-function looking(ex: number, ey: number, u: number, x: number, y: number, landed: string[]): string {
+function looking(ex: number, ey: number, u: number, x: number, y: number, landed: string[], loop?: Parameters<typeof bigCrabLooks>[6]): string {
   const far = 5000
   const at = (angle: number) => `${n(ex + far * Math.cos(angle))} ${n(ey + far * Math.sin(angle))}`
   const wedges = GAZES.map((_, k) => {
@@ -398,8 +407,15 @@ function looking(ex: number, ey: number, u: number, x: number, y: number, landed
   const self = `<circle class="z${GAZES.length}" cx="${n(ex)}" cy="${n(ey + 2 * u)}" r="${n(9 * u)}" fill="#000" fill-opacity="0"/>`
   const looks = [...GAZES, 'happy' as const]
   const style = `<style>.gz{display:none}${looks.map((_, k) => `.z${k}:hover~.g${k}`).join(',')}{display:inline}</style>`
-  return style + wedges + self + bigCrabLooks(x, y, u, 'idle', landed, looks)
+  return style + wedges + self + bigCrabLooks(x, y, u, 'idle', landed, looks, loop)
 }
+
+/**
+ * Whether two tooltip layers draw the same, apart from when their animations start. The frame reloads (and
+ * flashes) when its markup changes; one that keeps its markup keeps its own clock, set when it loaded, which
+ * runs on in step with the map's. So a layer that differs only in that keeps the one already shown.
+ */
+export const sameLayer = (a: string, b: string): boolean => a.replace(/ begin="[^"]*"/g, '') === b.replace(/ begin="[^"]*"/g, '')
 
 /** A map drawing without the crab's looks, for the image under the tooltips' frame. */
 export const mapOf = (svg: string): string => {

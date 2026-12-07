@@ -36,6 +36,8 @@ declare module 'claude-code' {
       activity: Shaped<'thinking' | 'reading' | 'searching' | 'editing' | 'shell'>
       /** While the person types and Claude rests: how far along its line the caret is, in sixths; -1 when not typing. */
       typing: Shaped<number>
+      /** A turn has ended and the person has done nothing in the app since, for the big crab's ready pose. */
+      isReady: Shaped<boolean>
     }
   }
 }
