@@ -574,10 +574,10 @@ export function legsOf(steps: Step[], spot: (path: string) => Dot | undefined): 
 }
 
 /**
- * The colors the crab has soaked up by `now`: the notes it has surely landed on, as the map walks them
+ * The colors of the notes the crab has surely landed on by `now`, oldest first, as the map walks them
  * (a note again straight after itself is no new landing). Used where the map is not drawn.
  */
-export function crabLook(graph: Graph, steps: Step[], now: number): Palette {
+export function crabColors(graph: Graph, steps: Step[], now: number): string[] {
   const areas = areasOf(graph)
   const colorOf = (area: string) => (areas.find(one => one.name === area) ?? areas.find(one => one.name === 'other'))?.color ?? PALETTE[0]!
   const landed: string[] = []
@@ -591,8 +591,11 @@ export function crabLook(graph: Graph, steps: Step[], now: number): Palette {
     landed.push(colorOf(note.area))
     here = step.to
   }
-  return soaked(landed)
+  return landed
 }
+
+/** The small crab's colors after those landings. */
+export const crabLook = (graph: Graph, steps: Step[], now: number): Palette => soaked(crabColors(graph, steps, now))
 
 /** A time by which every walk in `steps` has surely ended, whatever the distances: when to draw the crab at rest. */
 export function settleAt(steps: Step[]): number {

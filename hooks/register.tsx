@@ -25,9 +25,8 @@ import {
   type Layout,
 } from './notes'
 import { cells } from './cells'
-import { areasOf, buildGraph, crabLook, draw, PALETTE, settleAt, tipsOf, type Step } from './graph'
+import { areasOf, buildGraph, crabColors, draw, PALETTE, settleAt, tipsOf, type Step } from './graph'
 import { changePages, drawBuddy, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
-import { startPalette } from './pixel'
 
 const PANE = 'myco-panel'
 const CONF = '.myco-notes.conf'
@@ -752,9 +751,9 @@ export const register: Register = (on, options) => {
       if (view === 'links') taken += 2 * 30 + 2 * ROW_PX + 2 * 14 + CHORES.length * 30 + (mapUrl ? 120 : 50)
       const steps = await read($, crabAtom)
       await read($, settledAtom)
-      const look = graph ? crabLook(graph, steps, now) : startPalette()
+      const landed = graph ? crabColors(graph, steps, now) : []
       const pose = view === 'changes' ? 'changes' : view
-      const sheet = drawBuddy(pose, look, Math.min(width, 720), Math.min(360, rows * ROW_PX - taken), isStill)
+      const sheet = drawBuddy(pose, landed, Math.min(width, 720), Math.min(360, rows * ROW_PX - taken), isStill)
       if (sheet) buddy = <Svg width={Math.min(width, 720)} height={sheet.height} source={sheet.source} alt="" />
     }
     const show = (next: 'map' | 'used' | 'look' | 'changes' | 'links') => async () => {

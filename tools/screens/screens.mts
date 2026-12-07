@@ -11,7 +11,7 @@ import { Resvg } from '@resvg/resvg-js'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const outDir = resolve(process.argv[2] ?? resolve(repo, 'assets'))
-const { buildGraph, areasOf, crabLook, draw } = await import(`${repo}/hooks/graph.ts`)
+const { buildGraph, areasOf, crabColors, draw } = await import(`${repo}/hooks/graph.ts`)
 const { bigCrab, BIG } = await import(`${repo}/hooks/pixel.ts`)
 const { cells } = await import(`${repo}/hooks/cells.ts`)
 const { drawBuddy, drawUsed, drawLook } = await import(`${repo}/hooks/tables.ts`)
@@ -152,7 +152,7 @@ svg += card(534, 461, 494, usedSheet.height + 70, 'Used')
 svg += place(usedSheet.source, 551, 501, 460, usedSheet.height)
 const lookSheet = drawLook(rows, 460, true)
 // The big crab in the room left under the list, in the colors the walk gave it.
-const look = crabLook(graph, steps, now)
+const look = crabColors(graph, steps, now)
 const lookBuddy = drawBuddy('look', look, 460, 230, true)!
 svg += card(1048, 20, 494, lookSheet.height + lookBuddy.height + 80, 'To look at')
 svg += place(lookSheet.source, 1065, 60, 460, lookSheet.height)

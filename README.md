@@ -21,8 +21,9 @@ repositories. It is a separate add-on: Myco Notes stays agent-neutral and does n
 
 The layout follows the pane: tall, short, narrow or wide. A narrow pane shortens two tab names to **Look** and **Log**.
 
-Where a tab leaves room under its list, the fungi crab stands there, bigger, in the colors it has soaked up from
-the notes: reading a book under **Used**, with a magnifying glass under **To look at**, with a quill and scroll under
+Where a tab leaves room under its list, the fungi crab stands there, bigger. Each note it lands on paints one more
+place on it, spread around: a splotch on a leg, patches on its body, the cap's spots, an arm, the gills, the cap; past
+the last place the newest notes paint over the oldest. Its pose follows the tab: reading a book under **Used**, with a magnifying glass under **To look at**, with a quill and scroll under
 **Changes**, and holding up a wrench under **Tools**. Not in a terminal.
 
 ## You need

@@ -209,7 +209,7 @@ const CRAB = [
   '..bbxbbbxbb..',
   'bbbebbbbbebbb',
   'bbbebbbbbebbb',
-  '..bbbbxbbbb..',
+  '..bxbbbbbxb..',
   '..l.l...l.l..',
   '..l.l...l.l..',
 ]
@@ -569,7 +569,8 @@ export function settling(frame: Frame, w: number, h: number, since: number): str
 }
 
 // ── The big crab: the same fungi crab, larger, for the empty room under a tab's list. ──
-// c cap, d cap's shaded rim, w spot, g gills, b body, u body's shaded foot, x speck, e eye, l leg,
+// c cap, d cap's shaded rim, w spot, g gills, b body, u body's shaded foot, e eye, l leg,
+// (a long arm is body with an r splotch; a short nub is all a or r), 1 patches on the body (one note's color, spread like the cap's spots), 5-8 a splotch on each leg, a left arm, r right arm (each painted by a note),
 // p paper, i ink, t cover or roller, m metal, h glint, q quill, o glass (seen through).
 const BIG_BASE = [
   '.....ccccccwwc.....',
@@ -579,17 +580,17 @@ const BIG_BASE = [
   'cccccccccwcccwwcccc',
   'dddcdddddddddddddcd',
   '..ggggggggggggggg..',
+  '...b111bbbbbbbbb...',
+  '...b11bbbbbbbbbb...',
   '...bbbbbbbbbbbbb...',
-  '...bbxbbbbbbbxbb...',
-  '...bbbbbbbbbbbbb...',
-  '...bbbbbbbbbbbbb...',
-  '...bbbbbbbbbbbbb...',
-  '...bxbbbbbbbbbxb...',
-  '...bbbbbbbbbbbbb...',
+  '...bbbbbbbbbbb1b...',
+  '...bbbbbbbbbb11b...',
+  '...b1bbbbbbbbb1b...',
+  '...b11bbbbbbbbbb...',
   '...uuuuuuuuuuuuu...',
   '...ll.ll...ll.ll...',
-  '...ll.ll...ll.ll...',
-  '...ll.ll...ll.ll...',
+  '...55.l6...7l.88...',
+  '...l5.66...77.8l...',
 ]
 /** Where the body sits on the pose's canvas, and the canvas size. */
 const BIG_AT = { row: 4, col: 6 }
@@ -599,13 +600,13 @@ const eyes = (row: number, left: number, right = left + 6): Layer[] => [
   { row, col: left, art: ['ee', 'ee', 'ee'] },
   { row, col: right, art: ['ee', 'ee', 'ee'] },
 ]
-const arm = (row: number, col: number): Layer => ({ row, col, art: ['bbb', 'bbb'] })
+const arm = (row: number, col: number): Layer => ({ row, col, art: ['aaa', 'aaa'] })
 
 /** One pose a tab: reading what was used, looking things over, writing the log, at work with the tools. */
 export const POSES = {
   used: [
-    ...eyes(12, 11),
-    { row: 15, col: 7, art: ['bbpppppptppppppbb', 'bbpiiiiptpiiiipbb', '.bpppppptppppppb.', '..ttttttttttttt..'] },
+    ...eyes(11, 11),
+    { row: 14, col: 6, art: ['...pppppp.pppppp...', 'aatpiiiiptpiiiiptrr', 'aatpppppptpppppptrr', '..tpiiiiptpiiiipt..', '...ttttttttttttt...'] },
   ],
   look: [
     ...eyes(13, 10, 17),
@@ -624,15 +625,16 @@ export const POSES = {
         '.mooooom.',
         '..mmmmmt.',
         '........tt',
-        '.......bbt',
-        '.......bbb',
+        '.......rrt',
+        '.......rrr',
       ],
     },
   ],
   changes: [
     ...eyes(13, 10),
-    { row: 11, col: 0, art: ['ttttttt', '.ppppp.', '.piiip.', '.ppppp.', '.piiiibbb', '.pppppbbb', '.piiip.', '.ppppp.', '.piip..', '.ppppp.', 'ttttttt'] },
-    { row: 9, col: 23, art: ['.....qq', '....qqq', '...qqq.', '..qqq..', '.qq....', 'bqb....', 'bbb....', 'bb.....'] },
+    { row: 11, col: 0, art: ['ttttttt', '.ppppp.', '.piiip.', '.ppppp.', '.piiiiaaa', '.pppppaaa', '.piiip.', '.ppppp.', '.piip..', '.ppppp.', 'ttttttt'] },
+    { row: 14, col: 22, art: ['b', 'b', 'b'] },
+    { row: 9, col: 23, art: ['.....qq', '....qqq', '...qqq.', '..qqq..', '.qq....', 'bqr....', 'brr....', 'bb.....'] },
   ],
   links: [
     ...eyes(13, 12),
@@ -640,8 +642,9 @@ export const POSES = {
     {
       row: 0,
       col: 23,
-      art: ['..mm.mm', '..mm.mm', '..mmmmm', '...mmm.', '....m..', '....m..', '....m..', '...bbb.', '..bbbb.', '.bbb...', '.bb....', 'bb.....', 'bb.....', 'b......', 'b......'],
+      art: ['..mm.mm', '..mm.mm', '..mmmmm', '...mmm.', '....m..', '....m..', '....m..', '...brr.', '..brrr.', '.bbr...', '.bb....', 'bb.....', 'rb.....', 'r......', 'b......'],
     },
+    { row: 12, col: 22, art: ['r', 'b', 'b'] },
     { row: 1, col: 30, art: ['h'] },
     { row: 3, col: 21, art: ['h'] },
   ],
@@ -671,15 +674,50 @@ export function poseArt(pose: Pose): { solid: string[]; glass: string[] } {
 /** The big crab's width and height in pixels, before scaling. */
 export const BIG = BIG_SIZE
 
+/** `a` moved `by` of the way toward `b`. */
+export function mix(a: string, b: string, by: number): string {
+  const part = (at: number) => {
+    const from = parseInt(a.slice(at, at + 2), 16)
+    const to = parseInt(b.slice(at, at + 2), 16)
+    return Math.round(from + (to - from) * by)
+      .toString(16)
+      .padStart(2, '0')
+  }
+  return `#${part(1)}${part(3)}${part(5)}`
+}
+
 /**
- * The big crab in `pose`, its top-left at `x, y`, `u` units a pixel, in `look`'s colors.
- * Not still: it breathes a little and blinks now and then.
+ * The places on the big crab a note paints, in turn, spread over it: a leg's splotch, the body's patches,
+ * the cap's spots, the next leg, an arm, … Past the last, the newest paint over the oldest.
  */
-export function bigCrab(x: number, y: number, u: number, pose: Pose, look: Palette, loop?: Clock): string {
-  const p = look
+export const BIG_SLOTS = ['5', '1', 'w', '6', 'a', '7', 'g', '8', 'r', 'c'] as const
+const SLOT_PAINT: Record<(typeof BIG_SLOTS)[number], (color: string) => string> = {
+  1: c => c,
+  5: c => c, 6: c => c, 7: c => c, 8: c => c,
+  a: c => mix(CLAUDE, c, 0.6), r: c => mix(CLAUDE, c, 0.6),
+  w: c => shade(c, 0.2), g: c => shade(c, -0.25), c: c => shade(c, 0.05),
+}
+
+/**
+ * The big crab in `pose`, its top-left at `x, y`, `u` units a pixel, painted by the colors of the
+ * notes it has landed on, oldest first. With `loop` it breathes a little and blinks now and then.
+ */
+export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: string[], loop?: Clock): string {
+  const start = startPalette()
+  const painted = new Map<string, string>()
+  landed.forEach((color, k) => {
+    const slot = BIG_SLOTS[k % BIG_SLOTS.length]!
+    painted.set(slot, SLOT_PAINT[slot](color))
+  })
+  const of = (slot: string, plain: string) => painted.get(slot) ?? plain
+  const cap = of('c', start.cap)
+  const leg = start.leg
   const colors: Record<string, string> = {
-    c: p.cap, d: shade(p.cap, -0.22), w: p.spot, g: p.gill, b: p.body, u: shade(p.body, -0.18), x: p.speck,
-    e: GROUND, l: p.leg, p: CREAM, i: '#8d94a8', t: p.gill, m: '#c3c9da', h: '#ffffff', q: p.spot,
+    c: cap, d: shade(cap, -0.22), w: of('w', start.spot), g: of('g', start.gill), b: CLAUDE, u: shade(CLAUDE, -0.18),
+    e: GROUND, l: leg, p: CREAM, i: '#8d94a8', t: start.gill, m: '#c3c9da', h: '#ffffff', q: CREAM,
+    1: of('1', CLAUDE),
+    5: of('5', leg), 6: of('6', leg), 7: of('7', leg), 8: of('8', leg),
+    a: of('a', CLAUDE), r: of('r', CLAUDE),
   }
   const keys = Object.keys(colors)
   const { solid, glass } = poseArt(pose)
