@@ -4,6 +4,7 @@
 //   single.png    the desktop map alone, at twice the size (for the Myco Notes README)
 //   wide.png      the map in a wide pane: the map, the notes, the changes and the big crab
 // Run from this folder: npm install, then  npx tsx screens.mts [out folder]   (default: ../../assets)
+// The moving demo.gif is made by demo.mts and record-demo.py (npm run demo).
 // Animations are not drawn: each image is the first frame. Fonts: DejaVu Sans and DejaVu Sans Mono.
 import { writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -17,61 +18,7 @@ const { bigCrab, BIG } = await import(`${repo}/hooks/pixel.ts`)
 const { cells } = await import(`${repo}/hooks/cells.ts`)
 const { drawBuddy, drawUsed, drawLook } = await import(`${repo}/hooks/tables.ts`)
 
-const notes: Record<string, string> = {}
-const add = (path: string, area: string, links: string[]) => {
-  notes[path] = `---\narea: ${area}\n---\n${links.map(l => `[[${l}]]`).join(' ')}`
-}
-add('plans/spring-menu.md', 'Plans', ['rye-loaf', 'allergens', 'pricing', 'suppliers', 'seasonal-fruit', 'second-oven'])
-add('plans/second-oven.md', 'Plans', ['pricing', 'equipment', 'opening-hours'])
-add('plans/summer-menu.md', 'Plans', ['spring-menu', 'seasonal-fruit'])
-add('plans/catering.md', 'Plans', ['pricing', 'allergens'])
-add('plans/holiday-orders.md', 'Plans', ['opening-hours', 'staff-rota'])
-add('plans/website-refresh.md', 'Plans', ['website'])
-for (const [name, extra] of [
-  ['rye-loaf', ['sourdough-starter', 'flours']],
-  ['sourdough-starter', ['flours']],
-  ['croissants', ['butter', 'flours']],
-  ['baguette', ['flours', 'sourdough-starter']],
-  ['seeded-rolls', ['rye-loaf', 'flours']],
-  ['cinnamon-buns', ['butter']],
-  ['focaccia', ['flours']],
-  ['seasonal-fruit', ['suppliers']],
-] as const)
-  add(`recipes/${name}.md`, 'Recipes', [...extra])
-for (const [name, extra] of [
-  ['suppliers', ['flours', 'butter']],
-  ['flours', []],
-  ['butter', []],
-  ['packaging', ['suppliers']],
-  ['deliveries', ['suppliers', 'opening-hours']],
-] as const)
-  add(`supply/${name}.md`, 'Supply', [...extra])
-for (const [name, extra] of [
-  ['allergens', ['rye-loaf', 'croissants', 'seeded-rolls']],
-  ['hygiene', ['equipment']],
-  ['inspections', ['hygiene']],
-  ['labels', ['allergens', 'packaging']],
-] as const)
-  add(`safety/${name}.md`, 'Safety', [...extra])
-for (const [name, extra] of [
-  ['pricing', ['flours', 'butter']],
-  ['opening-hours', []],
-  ['staff-rota', ['opening-hours']],
-  ['website', ['menu-photos', 'opening-hours']],
-  ['till', ['pricing']],
-  ['equipment', []],
-  ['loyalty-cards', ['till']],
-] as const)
-  add(`shop/${name}.md`, 'Shop', [...extra])
-for (const [name, extra] of [
-  ['2026-02', ['spring-menu']],
-  ['2026-03', ['second-oven']],
-  ['meetings', ['staff-rota']],
-  ['ideas', ['summer-menu']],
-  ['menu-photos', ['website']],
-  ['customer-notes', ['allergens']],
-] as const)
-  add(`logs/${name}.md`, 'Log', [...extra])
+const { notes } = await import('./bakery.mts')
 
 const graph = buildGraph(notes)
 const now = 1_000_000_000

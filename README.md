@@ -6,6 +6,10 @@ alive.*
 A [Claude Code](https://claude.com/claude-code) mod for [Myco Notes](https://github.com/LuzianMe/myco-notes)
 repositories. It is a separate add-on: Myco Notes stays agent-neutral and does not depend on it.
 
+![One turn beside the panel: while the person types, the funguy watches the caret; while Claude reads, searches, runs a command and edits, the small crab walks to each note on the map, the notes section and the Used count follow and the funguy takes each pose; the commit appears under Changes, and when the turn ends the funguy waves: your turn](assets/demo.gif)
+
+*A made-up chat with the bakery's notes; each panel picture is the panel's own drawing at that moment ([tools/screens](tools/screens/demo.mts) records it again).*
+
 ![The panel: a mycelium map of the notes with the crab on the note in use, the same map in a short pane, the notes used with why, a table of what needs attention with the big crab and its magnifying glass under it, and the crab's pose on each tab](assets/screens.png)
 
 *Drawn by the panel's own code from an invented bakery's notes ([tools/screens](tools/screens/screens.mts) makes them again). The app's fonts and sizing differ a little.*

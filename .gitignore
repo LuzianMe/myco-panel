@@ -2,3 +2,4 @@
 tsconfig.json
 tools/screens/node_modules/
 tools/screens/package-lock.json
+tools/screens/demo.html

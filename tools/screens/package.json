@@ -3,6 +3,6 @@
   "private": true,
   "description": "Draws the README images with the panel's own drawing code. Not part of the mod.",
   "type": "module",
-  "scripts": { "screens": "tsx screens.mts" },
+  "scripts": { "screens": "tsx screens.mts", "demo": "tsx demo.mts && python3 record-demo.py" },
   "devDependencies": { "@resvg/resvg-js": "^2", "tsx": "^4" }
 }
