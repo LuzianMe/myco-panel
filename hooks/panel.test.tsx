@@ -259,6 +259,10 @@ test('the colony reads links and areas, and draws', () => {
   // A small pane keeps the colony and the counts when the other cells do not fit.
   const tiny = arrange(Math.round(300 / ZOOM), Math.round(160 / ZOOM) - 24)
   expect(Boolean(tiny.cells.graph && tiny.cells.notes)).toBe(true)
+  // A pane narrower than the notes' least still drops one cell at a time: the crab first, then the changes.
+  const thin = (height: number) => Object.keys(arrange(Math.round(230 / ZOOM), Math.round(height / ZOOM) - 24).cells).sort().join()
+  expect(thin(900)).toBe('changes,crab,graph,notes')
+  expect(thin(400)).toBe('changes,graph,notes')
 
   // Using a note never moves a hub.
   const before = layoutDots(graph, [])

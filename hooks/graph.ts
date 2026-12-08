@@ -965,10 +965,18 @@ export function arrange(width: number, height: number): Arrangement {
     return known
   }
   const room = { x: 0, y: 0, w: width, h: height }
+  // A pane narrower than the notes' least takes them narrower, down to the squeezed width, and the changes with
+  // them, so the cells still drop one at a time: the crab first, then the changes.
+  const narrow = (most: number, least: number) => Math.max(least, Math.min(most, width))
+  const fit: Least = {
+    ...LEAST,
+    notes: { ...LEAST.notes, w: narrow(LEAST.notes.w, SQUEEZED.notes.w) },
+    changes: { ...LEAST.changes, w: narrow(LEAST.changes.w, SQUEEZED.notes.w) },
+  }
   const tries: [drop: Cell[], least: Least][] = [
-    [[], LEAST],
-    [['crab'], LEAST],
-    [['crab', 'changes'], LEAST],
+    [[], fit],
+    [['crab'], fit],
+    [['crab', 'changes'], fit],
     [['crab', 'changes'], SQUEEZED],
   ]
   let best: (Arrangement & { score: number }) | undefined
