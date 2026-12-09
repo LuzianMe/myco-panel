@@ -328,3 +328,11 @@ export function rows(items: Item[]): Row[] {
   }
   return out
 }
+
+/** True from Claude Code 2.1.337: picture buttons and a Box that scrolls. Older engines refuse them and draw nothing. */
+export function isAtLeast(version: string, want: string): boolean {
+  const a = version.split(/[.-]/).slice(0, 3).map(Number)
+  const b = want.split('.').map(Number)
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== b[i]) return (a[i] ?? 0) > b[i]!
+  return true
+}

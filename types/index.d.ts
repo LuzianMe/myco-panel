@@ -19,6 +19,8 @@ declare module 'claude-code' {
       trail: Shaped<string[]>
       isRunning: Shaped<boolean>
       endedAt: Shaped<number>
+      /** A Tools chore put in the message box (`offered`), and the one Claude is working on now (`running`). */
+      chore: Shaped<{ offered: string; text: string; running: string }>
       view: Shaped<'map' | 'used' | 'look' | 'changes' | 'links'>
       page: Shaped<number>
       ask: Shaped<string>

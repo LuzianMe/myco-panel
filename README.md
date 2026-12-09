@@ -37,7 +37,7 @@ bottom right. There it idles without a tool, and works with Claude like on the o
 terminal.
 
 ## You need
-- A Claude Code version with mods (built on 2.1.33x).
+- Claude Code 2.1.337 or later (picture buttons, scrolling lists, note links).
 - The [myco-notes](https://github.com/LuzianMe/myco-notes) plugin, and a repository set up with it.
 - `git` and `python3` where the session runs.
 

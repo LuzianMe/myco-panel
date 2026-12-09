@@ -667,6 +667,27 @@ export const POSES = {
       { row: 2, col: 22, art: ['h'] },
     ],
   },
+  // Audit: the lens held up high, like the wrench, looking everything over.
+  audit: {
+    face: { row: 13, left: 12, right: 18 },
+    layers: [
+      arm(15, 7),
+      {
+        row: 0,
+        col: 22,
+        art: ['..mmmmm..', '.mhoooom.', 'mhoooooom', 'mooooooom', 'mooooooom', '.mooooom.', '..mmmmm..', '....m....', '....m....', '...br....', '..brr....', '.bbr.....', 'rbb......', 'bb.......'],
+      },
+    ],
+  },
+  // Sort inbox: a letter held out at the side, ready to be filed.
+  inbox: {
+    face: { row: 13, left: 11, right: 17 },
+    layers: [
+      arm(15, 7),
+      { row: 10, col: 22, art: ['ttttttttt', 'tptppptpt', 'tpptptppt', 'tppptpppt', 'tpppppppt', 'ttttttttt'] },
+      arm(16, 21, 'R'),
+    ],
+  },
   think: {
     face: { row: 13, left: 11, right: 17 },
     layers: [arm(15, 7), arm(15, 22, 'R')],

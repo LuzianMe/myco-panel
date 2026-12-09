@@ -1,20 +1,26 @@
 // Pure: the "Used" and "To look at" pages as drawn tables. One SVG unit is one pane pixel.
 import { INK, LIMIT, SOFT, cut, esc, heading, n, tip, words } from './graph'
 import { COLORS, type Row } from './notes'
-import { BIG, LIGHT, bigCrabWalk, card, type Motion, cluster, idle, rooted, sponge, spellWidth, steps, type Pose } from './pixel'
+import { BIG, LIGHT, bigCrab, bigCrabWalk, card, type Motion, cluster, idle, rooted, sponge, spellWidth, steps, type Pose } from './pixel'
 
-export type Entry = { name: string; color: string; pill: string; isEdited: boolean; ask: string; why: string }
-export type Sheet = { source: string; height: number }
+export type Entry = { name: string; color: string; pill: string; isEdited: boolean; ask: string; why: string; rel?: string }
+/** `spots`: where a note's name goes, in pane pixels from the drawing's top left, for the panel to lay a real link on. */
+export type Spot = { index: number; top: number; left: number; width: number; name: string }
+export type Sheet = { source: string; height: number; spots?: Spot[] }
 
-const HEAD = 18
-const GROUP = 30
-const ROW = 27
-const ASK = 30
+// The pane sets text in 20 by 8 pixel cells: a name that becomes a link sits on a whole row and column,
+// so the link the panel lays over the drawing lands where the name is drawn.
+export const CELL_ROW = 20
+export const CELL_COL = 8
+const HEAD = 20
+const GROUP = 40
+const ROW = 20
+const ASK = 40
 
 const fit = (px: number, size: number): number => Math.max(4, Math.floor(px / (size * 0.56)))
 
 /** Room the sponge takes on every side of a list. */
-export const PAD = 17
+export const PAD = 20
 const FOOT = 12
 
 const svg = (width: number, height: number, body: string): string =>
@@ -22,7 +28,7 @@ const svg = (width: number, height: number, body: string): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width * 3}" height="${height * 3}" viewBox="0 0 ${width} ${height}" font-family="ui-sans-serif, system-ui, sans-serif">${body}</svg>`
 
 /** A list inside a thin sponge. `width` is the whole drawing; `body` is `width - 2 * PAD` wide. */
-const sheet = (width: number, height: number, body: string, isStill: boolean): Sheet => {
+const sheet = (width: number, height: number, body: string, isStill: boolean, spots?: Spot[]): Sheet => {
   const total = Math.ceil(height + 2 * PAD + FOOT)
   let source = ''
   // A long page gets bigger pixels, so the drawing still fits.
@@ -35,7 +41,7 @@ const sheet = (width: number, height: number, body: string, isStill: boolean): S
     source = svg(width, total, `${frame.body}<g transform="translate(${PAD} ${PAD})">${body}</g>${rooted(width - 30, total - 12, 2.4, 'small')}${rooted(width - 50, total - 10, 1.8, 'tiny', LIGHT)}${moving}`)
     if (source.length <= LIMIT) break
   }
-  return { height: total, source }
+  return spots ? { height: total, source, spots } : { height: total, source }
 }
 
 /** A heading in pixel letters over a group of the app's own controls. */
@@ -108,41 +114,46 @@ export function brief(detail: string): string {
   return detail.replace(/^summary too long \((.*)\)$/, 'summary $1')
 }
 
-export function drawLook(rows: Row[], whole: number, isStill = false): Sheet {
+/** With `canLink`, the names it accepts are left out of the drawing and given back as spots. */
+export function drawLook(rows: Row[], whole: number, isStill = false, canLink?: (row: Row) => boolean): Sheet {
   const width = whole - 2 * PAD
-  let out = heading(14, 11, 'NOTE', 1.1, SOFT)
+  const spots: Spot[] = []
+  let out = heading(20, 12, 'NOTE', 1.1, SOFT)
   out += heading(width - 10 - spellWidth('WHAT', 1.1), 11, 'WHAT', 1.1, SOFT)
   let y = HEAD
   let stripe = false
   for (const row of rows) {
     const color = COLORS[row.group]
     if (row.kind === 'head') {
-      out += box(0, y + 3, width, 24, color, 0.2)
-      out += box(0, y + 3, 4, 24, color, 1, 2)
+      out += box(0, y + 10, width, 24, color, 0.2)
+      out += box(0, y + 10, 4, 24, color, 1, 2)
       const named = cut(row.name.toUpperCase(), Math.floor((width - 60) / 8))
-      out += `<g>${tip(row.name.toUpperCase(), named)}${heading(14, y + 19.5, named, 1.25, color)}</g>`
-      out += words(width - 10, y + 20, row.detail, 13, color, 'text-anchor="end" font-weight="800"')
+      out += `<g>${tip(row.name.toUpperCase(), named)}${heading(14, y + 26.5, named, 1.25, color)}</g>`
+      out += words(width - 10, y + 27, row.detail, 13, color, 'text-anchor="end" font-weight="800"')
       stripe = false
       y += GROUP
       continue
     }
     if (stripe) out += box(0, y, width, ROW, SOFT, 0.07)
     stripe = !stripe
-    out += box(0, y + 5, 4, ROW - 10, color, 0.75, 2)
+    out += box(0, y + 4, 4, ROW - 8, color, 0.75, 2)
     const detail = brief(row.detail)
     let taken = 0
     if (detail) {
-      const mark = pill(width - 6, y + 4.5, cut(detail, fit(width * 0.46, 11)), color, row.detail)
+      const mark = pill(width - 6, y + 1, cut(detail, fit(width * 0.46, 11)), color, row.detail)
       out += mark.out
       taken = mark.w
     }
-    out += title(14, y + 18, row.name, width - taken - 28, 12.5)
+    const room = width - taken - 34
+    if (canLink?.(row)) spots.push({ index: rows.indexOf(row), top: PAD + y, left: PAD + 20, width: room, name: row.name })
+    else out += title(20, y + 14.5, row.name, room, 12.5)
     y += ROW
   }
-  return sheet(whole, y + 2, out, isStill)
+  return sheet(whole, y + 4, out, isStill, canLink ? spots : undefined)
 }
 
-const cardHeight = (entry: Entry): number => (entry.why ? 45 : 30)
+// A card's name row, then its why row: whole pane rows from one name to the next.
+const cardHeight = (entry: Entry): number => (entry.why ? 3 : 2) * CELL_ROW
 
 /** Pages of at most `room` pixels, each counting the request headings it needs. */
 export function usedPages(entries: Entry[], all: number): Entry[][] {
@@ -152,7 +163,7 @@ export function usedPages(entries: Entry[], all: number): Entry[][] {
   let used = 0
   for (const entry of entries) {
     const heading = page.length === 0 || page[page.length - 1]!.ask !== entry.ask ? ASK : 0
-    const h = cardHeight(entry) + 5
+    const h = cardHeight(entry)
     if (page.length > 0 && used + heading + h > room) {
       pages.push(page)
       page = []
@@ -165,28 +176,33 @@ export function usedPages(entries: Entry[], all: number): Entry[][] {
   return pages
 }
 
-/** The notes under the request they served, each with why it was opened. */
-export function drawUsed(entries: Entry[], whole: number, isStill = false): Sheet {
+/** The notes under the request they served, each with why it was opened. With `linked`, a note that has a `rel`
+ * is drawn without its name, which comes back as a spot for the panel's link. */
+export function drawUsed(entries: Entry[], whole: number, isStill = false, linked = false): Sheet {
   const width = whole - 2 * PAD
+  const spots: Spot[] = []
   let out = ''
   let y = 0
   entries.forEach((entry, i) => {
     // One heading for a run of notes, so the question is not repeated on every card.
     if (i === 0 || entries[i - 1]!.ask !== entry.ask) {
-      out += heading(2, y + 10, 'YOU ASKED', 1.2, '#e8df7a')
-      out += words(2, y + 24, entry.ask ? `“${cut(entry.ask, fit(width - 16, 11.5))}”` : 'not recorded', 11.5, entry.ask ? INK : SOFT, '', entry.ask ? `“${entry.ask}”` : undefined)
+      out += heading(2, y + 11, 'YOU ASKED', 1.2, '#e8df7a')
+      out += words(2, y + 28, entry.ask ? `“${cut(entry.ask, fit(width - 16, 11.5))}”` : 'not recorded', 11.5, entry.ask ? INK : SOFT, '', entry.ask ? `“${entry.ask}”` : undefined)
       y += ASK
     }
-    const h = cardHeight(entry)
-    out += card(10, y, width - 10, h)
-    out += cluster(17, y + h / 2, 4.5, entry.color)
-    const mark = pill(width - 7, y + 6, entry.pill, entry.isEdited ? '#ffb454' : entry.color)
+    // The name row is y to y + 20; the card reaches 6 pixels past its rows, 8 pixels apart.
+    const h = cardHeight(entry) - 8
+    out += card(10, y - 6, width - 10, h)
+    out += cluster(19, y - 6 + h / 2, 4.5, entry.color)
+    const mark = pill(width - 7, y + 1, entry.pill, entry.isEdited ? '#ffb454' : entry.color)
     out += mark.out
-    out += title(23, y + 20, entry.name, width - mark.w - 38, 13)
-    if (entry.why) out += words(23, y + 36, cut(entry.why, fit(width - 32, 11)), 11, SOFT, '', entry.why)
-    y += h + 5
+    const room = width - mark.w - 44
+    if (linked && entry.rel) spots.push({ index: i, top: PAD + y, left: PAD + 28, width: room, name: entry.name })
+    else out += title(28, y + 15, entry.name, room, 13)
+    if (entry.why) out += words(28, y + 34, cut(entry.why, fit(width - 38, 11)), 11, SOFT, '', entry.why)
+    y += cardHeight(entry)
   })
-  return sheet(whole, Math.max(1, y), out, isStill)
+  return sheet(whole, Math.max(1, y - 12), out, isStill, linked ? spots : undefined)
 }
 
 export type Change = { subject: string; age: string }
@@ -265,4 +281,11 @@ export function drawBuddy(
   // Too long for one drawing: now and the end alone.
   if (source.length > LIMIT && steps.length > 2) return drawBuddy(pose, [steps[0]!, steps[steps.length - 1]!], width, room, isStill, motion)
   return { height, source }
+}
+
+/** A small still funguy in a pose, for a picture button: whole crab pixels, `u` pane pixels each. */
+export function drawIcon(pose: Pose, u = 2): Sheet {
+  const width = (BIG.cols + 2) * u
+  const height = (BIG.rows + 2) * u
+  return { height, source: svg(width, height, bigCrab(u, u, u, pose, [])) }
 }

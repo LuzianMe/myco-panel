@@ -23,10 +23,12 @@ import {
   shortName,
   unsorted,
   type Layout,
+  isAtLeast,
 } from './notes'
 import { cells } from './cells'
-import { areasOf, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
-import { changePages, drawBuddy, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
+import { SOFT, areasOf, cut, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
+import type { Pose } from './pixel'
+import { changePages, drawBuddy, drawIcon, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
 const PANE = 'myco-panel'
 const CONF = '.myco-notes.conf'
@@ -47,6 +49,7 @@ const askedAtom = atom({ plugin: 'myco-panel', key: 'mapAsked' } as const, false
 const editingAtom = atom({ plugin: 'myco-panel', key: 'isEditingMap' } as const, false, { shape: 'editing-1' })
 const errorAtom = atom({ plugin: 'myco-panel', key: 'setupError' } as const, '', { shape: 'error-1' })
 const runningAtom = atom({ plugin: 'myco-panel', key: 'isRunning' } as const, false, { shape: 'running-1' })
+const choreAtom = atom({ plugin: 'myco-panel', key: 'chore' } as const, { offered: '', text: '', running: '' }, { shape: 'chore-1' })
 const endedAtom = atom({ plugin: 'myco-panel', key: 'endedAt' } as const, 0, { shape: 'ended-1' })
 const viewAtom = atom({ plugin: 'myco-panel', key: 'view' } as const, 'map' as 'map' | 'used' | 'look' | 'changes' | 'links', {
   shape: 'view-3',
@@ -327,6 +330,24 @@ const colorOfNote = (graph: Graph, path: string): string => {
   return (areas.find(one => one.name === area) ?? areas.find(one => one.name === 'other'))?.color ?? PALETTE[0]!
 }
 
+// The Tools cards: which funguy pose shows each chore, and their size in pane pixels.
+const CHORE_POSE: Record<string, Pose> = { update: 'used', review: 'look', audit: 'audit', inbox: 'inbox', health: 'links', wrap: 'changes' }
+const ICON_W = 66
+const CARD_PX = 150
+const CARD_ROW_PX = 54 + 2 * 20 + 24
+
+let hasCards: boolean | undefined
+async function canDrawCards($: EngineInterface): Promise<boolean> {
+  if (hasCards === undefined) {
+    try {
+      hasCards = isAtLeast((await $.session.version()).version, '2.1.337')
+    } catch {
+      hasCards = false
+    }
+  }
+  return hasCards
+}
+
 export const register: Register = (on, options) => {
   const configured = typeof options.notesRoot === 'string' ? options.notesRoot.trim() : ''
   const openAtStart = options.openAtStart !== false
@@ -437,6 +458,11 @@ export const register: Register = (on, options) => {
       // A continued turn has no typed text and keeps the request before it.
       const ask = askOf(e.text)
       if (ask) await update($, askAtom, () => ask)
+      // A Tools chore that was sent: it runs while this turn does. A later turn of the same chore (after a yes)
+      // has other text, so the spinner shows only while Claude is working on the chore itself.
+      await update($, choreAtom, one =>
+        one.text && (e.text ?? '').includes(one.text) ? { offered: '', text: '', running: one.offered } : { ...one, running: '' },
+      )
     }
     return next(e)
   })
@@ -449,6 +475,7 @@ export const register: Register = (on, options) => {
       await update($, endedAtom, () => at)
       await update($, runningAtom, () => false)
       await update($, readyAtom, () => true)
+      await update($, choreAtom, one => ({ ...one, running: '' }))
       // The crab stayed put while Claude worked; now it walks the turn's notes in the order first used.
       // Walking while the map is redrawn on every tool call made it jump and repeat itself.
       const trail = await read($, trailAtom)
@@ -583,6 +610,9 @@ export const register: Register = (on, options) => {
     const cellsFor = (names: Record<string, string>) => Object.values(names).reduce((sum, one) => sum + one.length + 5, 0) + 2
     const bareNames = { ...fullNames, used: 'Used', look: 'Look', changes: 'Log' }
     const isTerminal = e.surface === 'terminal'
+    // Older engines: plain buttons and pages, as in 0.9.1.
+    const isNewEngine = await canDrawCards($)
+    const scrolls = isTerminal && isNewEngine
     const tabNames = isTerminal && cellsFor(fullNames) > columns ? bareNames : fullNames
     const tabRows = isTerminal && cellsFor(tabNames) > columns ? 2 : 1
     lastSize = `${columns} columns, ${rows} rows, ${e.props.placement}, on ${e.surface}`
@@ -733,6 +763,7 @@ export const register: Register = (on, options) => {
             const about = graph?.notes.find(note => note.path === one.path)?.summary
             return {
               name: shortName(lay, one.path).replace(/\.md$/, ''),
+              rel: one.path,
               color: colorOf(one.path) ?? PALETTE[0]!,
               pill: `${one.use === 'shell' ? 'in shell' : one.use}${one.count > 1 ? ` ×${one.count}` : ''}`,
               isEdited: one.use === 'edited',
@@ -744,10 +775,11 @@ export const register: Register = (on, options) => {
     // A page fits the pane, so a list never needs scrolling.
     const isDrawn = e.surface !== 'terminal'
     const room = Math.max(140, (rows - 5) * ROW_PX)
-    const perPage = Math.max(5, rows - 5)
+    // The terminal scrolls the list itself (overflowY): one page holds it all.
+    const perPage = scrolls ? 100000 : Math.max(5, rows - 5)
     const inTens = <T,>(list: T[], size: number): T[][] =>
       Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size))
-    const usedBook = isDrawn ? usedPages(entries, room) : inTens(entries, Math.max(2, Math.floor(perPage / 3)))
+    const usedBook = isDrawn ? usedPages(entries, room) : inTens(entries, scrolls ? perPage : Math.max(2, Math.floor(perPage / 3)))
     const lookBook = isDrawn ? lookPages(lines, room) : inTens(lines, perPage)
     const changes = (status?.commits ?? []).map(one => ({ subject: one.subject, age: ago(now - one.at) }))
     const saved = status ? freshness(status.items, status.commits, now) : undefined
@@ -760,6 +792,31 @@ export const register: Register = (on, options) => {
     const shownUsed = usedBook[at] ?? []
     const shownLook = lookBook[at] ?? []
     const shownChanges = changeBook[at] ?? []
+    // A note's name is a link: a click shows the note in the app's file viewer, or the terminal's opener.
+    const hrefOf = (rel: string) => `file://${encodeURI(`${lay.root}/${rel}`)}`
+    const pathOf = (name: string) => graph?.notes.find(note => shortName(lay, note.path) === name || note.path === name)?.path
+    // "plans/rye" with the folder faint and the note's own name bold, as the drawing writes it.
+    const nameLink = (rel: string, name: string) => {
+      const cutAt = name.lastIndexOf('/') + 1
+      return (
+        <Link href={hrefOf(rel)}>
+          <Text color={SOFT}>{name.slice(0, cutAt)}</Text>
+          <Text bold>{name.slice(cutAt)}</Text>
+        </Link>
+      )
+    }
+    // The desktop opens a file: link only from Markdown, and shows the raw address in place of link text that is
+    // bold, so the text is plain. A long name is cut as the drawing would, keeping the name before the folder.
+    const { Markdown } = $.ui.resolve(e)
+    const escaped = (text: string) => text.replace(/[\\[\]]/g, ch => `\\${ch}`)
+    const nameMarkdown = (rel: string, path: string, most: number) => {
+      const cutAt = path.lastIndexOf('/') + 1
+      let folder = path.slice(0, cutAt)
+      let name = path.slice(cutAt)
+      if (folder.length + name.length > most) folder = name.length >= most - 2 ? '' : cut(folder, most - name.length)
+      name = cut(name, Math.max(4, most - folder.length))
+      return `[${escaped(folder + name)}](${hrefOf(rel)})`
+    }
     let history = null
     // How tall what a tab shows already is, in pane pixels, so the big crab only takes room that is left over.
     let taken = 0
@@ -782,9 +839,28 @@ export const register: Register = (on, options) => {
       const { Svg } = $.ui.resolve(e)
       // A table much wider than this puts its two columns too far apart.
       const tableWidth = Math.min(width, 720)
-      const sheet = view === 'used' ? drawUsed(shownUsed, tableWidth, isStill) : drawLook(shownLook, tableWidth, isStill)
+      const sheet =
+        view === 'used'
+          ? drawUsed(shownUsed, tableWidth, isStill, true)
+          : drawLook(shownLook, tableWidth, isStill, row => row.kind === 'item' && pathOf(row.name) !== undefined)
       taken += sheet.height
+      // Each note's name is left out of the drawing and laid on it as a real link, on the drawing's own cell grid.
+      const spots = (sheet.spots ?? []).map(spot => {
+        const rel = view === 'used' ? shownUsed[spot.index]?.rel : pathOf(spot.name)
+        return rel ? (
+          <Box
+            key={`name-${spot.index}`}
+            position="absolute"
+            top={spot.top / ROW_PX}
+            left={spot.left / COLUMN_PX}
+            width={Math.max(4, Math.floor(spot.width / COLUMN_PX))}
+          >
+            <Markdown key={`link-${spot.index}`} text={nameMarkdown(rel, spot.name, Math.floor(spot.width / 7.9))} />
+          </Box>
+        ) : null
+      })
       table = (
+        <Box key="table" flexDirection="column">
         <Svg
           width={tableWidth}
           height={sheet.height}
@@ -796,6 +872,8 @@ export const register: Register = (on, options) => {
           }
           isInteractive
         />
+        {spots}
+        </Box>
       )
     }
     // Added after anything already typed; nothing is sent.
@@ -807,6 +885,17 @@ export const register: Register = (on, options) => {
         await $.ui.toast('The message box could not be filled, so the request was copied instead.')
       }
     }
+    const offerChore = async (chore: (typeof CHORES)[number]) => {
+      const text = chore.request(root)
+      await update($, choreAtom, one => ({ ...one, offered: chore.key, text }))
+      await offer(text)
+    }
+    // While Claude works on a chore from Tools: a running bar (a spinner in the terminal) on every tab.
+    const chore = await read($, choreAtom)
+    const working = isRunning ? CHORES.find(one => one.key === chore.running) : undefined
+    const { Progress } = $.ui.resolve(e)
+    const spinner = working ? <Progress key="chore" label={`${working.label}: Claude is working on it`} /> : null
+    if (spinner) taken += ROW_PX + 8
     let upkeep = null
     let linked = null
     if (view === 'links' && e.surface !== 'terminal') {
@@ -814,6 +903,27 @@ export const register: Register = (on, options) => {
       const headed = (text: string) => <Svg width={200} height={14} source={drawHeading(text, 200).source} alt={text} />
       upkeep = headed('MAINTENANCE')
       linked = headed('NOTES MAP')
+    }
+    // Tools on a drawing surface: picture cards, the funguy in the pose of each chore, its name and what it does.
+    let cards = null
+    if (view === 'links' && e.surface !== 'terminal' && isNewEngine) {
+      const { Svg } = $.ui.resolve(e)
+      cards = (
+              <Box flexDirection="row" flexWrap="wrap" gap={1}>
+                {CHORES.map(chore => {
+                  const icon = drawIcon(CHORE_POSE[chore.key] ?? 'idle')
+                  return (
+                    <Button key={chore.key} label={chore.label} onPress={() => offerChore(chore)}>
+                      <Box flexDirection="column" alignItems="center" width={CARD_PX}>
+                        <Svg width={ICON_W} height={icon.height} source={icon.source} alt="" />
+                        <Text bold>{chore.label}</Text>
+                        <Text dimColor wrap="truncate-end">{chore.about}</Text>
+                      </Box>
+                    </Button>
+                  )
+                })}
+              </Box>
+      )
     }
     // The Tools tab is the app's own controls: a strip of sponge above and below them.
     let strip = null
@@ -834,7 +944,10 @@ export const register: Register = (on, options) => {
       if (view === 'changes') taken += (saved ? ROW_PX : 0) + (changes.length === 0 ? ROW_PX : 0)
       if (view !== 'links' && (pages > 1 || (view === 'look' && toLookAt > 0))) taken += 40
       // Tools: two strips, two headings, a row per upkeep button, and the map's lines.
-      if (view === 'links') taken += 2 * 30 + 2 * ROW_PX + 2 * 14 + CHORES.length * 30 + (mapUrl ? 120 : 50)
+      if (view === 'links') {
+        const perRow = Math.max(1, Math.floor((width + 8) / (CARD_PX + 24)))
+        taken += 2 * 30 + 2 * ROW_PX + 2 * 14 + (isNewEngine ? Math.ceil(CHORES.length / perRow) * CARD_ROW_PX : CHORES.length * 30) + (mapUrl ? 120 : 50)
+      }
       const steps = await read($, crabAtom)
       await read($, settledAtom)
       const timeline = graph ? crabTimeline(graph, steps, now) : [{ t: 0, landed: [] }]
@@ -874,6 +987,7 @@ export const register: Register = (on, options) => {
           <Button key="refresh" plain dimColor label="↻" onPress={async () => (await back($), refresh($))} />
         </Box>
         {status?.problem ? <Text color="warning">{status.problem}</Text> : null}
+        {spinner}
 
         {view === 'map' && colony}
         {view === 'map' && colony === null && (
@@ -882,24 +996,26 @@ export const register: Register = (on, options) => {
 
         {view === 'used' && used.length === 0 && <Text dimColor>No note used yet.</Text>}
         {table}
-        {view === 'used' &&
-          !isDrawn &&
-          shownUsed.map(one => (
+        {view === 'used' && !isDrawn && (
+          <Box {...(scrolls ? { overflowY: 'scroll' as const } : {})} flexDirection="column">
+          {shownUsed.map(one => (
             <Box flexDirection="column">
               <Text wrap="truncate-end">
                 <Text color={one.color}>● </Text>
-                <Text bold>{one.name}</Text>
+                {one.rel ? nameLink(one.rel, one.name) : <Text bold>{one.name}</Text>}
                 <Text dimColor>  {one.pill}</Text>
               </Text>
               {one.ask ? <Text wrap="truncate-end" dimColor>  asked: {one.ask}</Text> : null}
               {one.why ? <Text wrap="truncate-end" dimColor>  why: {one.why}</Text> : null}
             </Box>
           ))}
+          </Box>
+        )}
 
         {view === 'look' && status && lines.length === 0 && <Text color="success">All clear.</Text>}
-        {view === 'look' &&
-          !isDrawn &&
-          shownLook.map(line =>
+        {view === 'look' && !isDrawn && (
+          <Box {...(scrolls ? { overflowY: 'scroll' as const } : {})} flexDirection="column">
+          {shownLook.map(line =>
             line.kind === 'head' ? (
               <Text bold color={COLORS[line.group]}>
                 {line.name} · {line.detail}
@@ -907,11 +1023,13 @@ export const register: Register = (on, options) => {
             ) : (
               <Text wrap="truncate-end">
                 <Text color={COLORS[line.group]}>▍ </Text>
-                {line.name}
+                {pathOf(line.name) ? nameLink(pathOf(line.name)!, line.name) : line.name}
                 <Text dimColor>  {line.detail}</Text>
               </Text>
             ),
           )}
+          </Box>
+        )}
 
         {view === 'changes' && saved && (
           <Text bold color={saved.isStale ? '#ffb454' : '#a6ec6c'}>
@@ -920,27 +1038,31 @@ export const register: Register = (on, options) => {
         )}
         {view === 'changes' && status && changes.length === 0 && <Text dimColor>No commit yet.</Text>}
         {view === 'changes' && history}
-        {view === 'changes' &&
-          !isDrawn &&
-          shownChanges.map(one => (
+        {view === 'changes' && !isDrawn && (
+          <Box {...(scrolls ? { overflowY: 'scroll' as const } : {})} flexDirection="column">
+          {shownChanges.map(one => (
             <Text wrap="truncate-end">
               <Text dimColor>{one.age} </Text>
               {one.subject}
             </Text>
           ))}
+          </Box>
+        )}
 
         {strip}
         {view === 'links' && (
           <Box flexDirection="column" marginY={1}>
             {upkeep ?? <Text bold>Maintenance</Text>}
-            {CHORES.map(chore => (
-              <Box gap={1}>
-                <Button key={chore.key} label={chore.label} onPress={() => offer(chore.request(root))} />
-                <Text dimColor wrap="truncate-end">
-                  {chore.about}
-                </Text>
-              </Box>
-            ))}
+            {cards ?? (
+              CHORES.map(chore => (
+                <Box gap={1}>
+                  <Button key={chore.key} label={chore.label} onPress={() => offerChore(chore)} />
+                  <Text dimColor wrap="truncate-end">
+                    {chore.about}
+                  </Text>
+                </Box>
+              ))
+            )}
           </Box>
         )}
         {view === 'links' && (linked ?? <Text bold>Notes map</Text>)}

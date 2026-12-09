@@ -4,7 +4,7 @@ import { LIMIT, ZOOM, arrange, areasOf, buildGraph, crabColors, crabLook, crabTi
 import { PLACES, POSES, bigCrab, poseArt, shade, soaked, startPalette } from './pixel'
 import { cells } from './cells'
 import { brief, changePages, drawBuddy, drawChanges, wrap, drawLook, drawStrip, drawUsed, lookPages, usedPages } from './tables'
-import { addUse, ago, askOf, commitsOf, fixRequest, freshness, searchHits, changedPaths, gitItems, layout, noteOf, notesInCommand, parseLint, rows, unsorted } from './notes'
+import { isAtLeast, addUse, ago, askOf, commitsOf, fixRequest, freshness, searchHits, changedPaths, gitItems, layout, noteOf, notesInCommand, parseLint, rows, unsorted } from './notes'
 
 const LAY = layout('/home/u/lab', 'MYCO_DIR=myco-notes\n# NOTES_DIR=x\nTOOLS_DIR="myco-notes/tools"\n')
 
@@ -107,6 +107,7 @@ test('the pane shows used notes and what needs attention', async ($, on) => {
     return { isFilled: true }
   })
   on('ui.toast', () => ({ value: undefined }))
+  on('session.version', () => ({ value: { version: '2.1.337', base: '2.1.337', builtAt: '' } }))
 
   await $.session.start({ cwd: '/home/u/lab', surface: 'desktop', isInteractive: true })
   await clock.advance(1)
@@ -135,6 +136,13 @@ test('the pane shows used notes and what needs attention', async ($, on) => {
       surface === 'desktop' ? ui.find({ type: 'Svg' }) : ui.find({ type: 'Text', text })
     await ui.press({ key: 'used' })
     expect(await shows(/network/)).toBeDefined()
+    // The used note's name is itself a link the app can open, with no "Open:" line under the list.
+    if (surface === 'terminal') expect(await ui.find({ type: 'Link', href: 'file:///home/u/lab/myco-notes/network.md' } as never)).toBeDefined()
+    // The desktop opens file: links only from Markdown: the name laid on the drawn card.
+    else expect(await ui.find({ type: 'Markdown', text: /^\[network\]\(file:\/\/\/home\/u\/lab\/myco-notes\/network\.md\)$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Markdown', text: /^Open:/ }).catch(() => undefined)).toBeUndefined()
+    // The terminal scrolls the list in its own Box.
+    if (surface === 'terminal') expect(await ui.find({ type: 'Box', overflowY: 'scroll' } as never)).toBeDefined()
     await ui.press({ key: 'look' })
     expect(await shows(/due Dec 1/)).toBeDefined()
     await ui.press({ key: 'fix' })
@@ -142,6 +150,8 @@ test('the pane shows used notes and what needs attention', async ($, on) => {
     await ui.press({ key: 'changes' })
     await ui.press({ key: 'links' })
     expect(await ui.find({ type: 'Link' })).toBeDefined()
+    // A drawing surface shows each chore as a picture card: the funguy and the chore's name.
+    if (surface === 'desktop') expect(await ui.find({ type: 'Text', text: /^Health check$/ })).toBeDefined()
     for (const key of ['update', 'review', 'audit', 'inbox', 'health', 'wrap']) {
       await ui.press({ key })
       expect(filled.at(-1)).toContain('/home/u/lab')
@@ -315,7 +325,7 @@ test('tables page by height and name a split group again', () => {
   for (const page of pages) expect(drawLook(page, 400).height <= 202).toBe(true)
 
   const entry = { name: 'plans/<a>', color: '#fff', pill: 'read', isEdited: false, ask: 'why & when', why: '' }
-  expect(usedPages([entry, entry, entry], 151).length).toBe(2)
+  expect(usedPages([entry, entry, entry], 191).length).toBe(2)
   expect(drawUsed([entry, entry], 400).source.split('YOU ASKED').length).toBe(2)
   expect(brief('→ tools/a.py, → modes/b.md')).toBe('→ a.py +1')
   expect(drawUsed([entry], 400).source).toContain('why &amp; when')
@@ -519,4 +529,12 @@ test('the big crab fills spare room in a pose of each tab, painted by the notes 
   // Each kind of work moves what it holds in its own way; at rest nothing turns.
   expect(drawBuddy('links', timeline.slice(0, 1), 400, 260, false, 'shell')!.source).toContain('type="rotate"')
   expect(drawBuddy('links', timeline.slice(0, 1), 400, 260, false, 'calm')!.source).not.toContain('type="rotate"')
+})
+
+test('picture buttons and scrolling lists need Claude Code 2.1.337 or later', () => {
+  expect(isAtLeast('2.1.331', '2.1.337')).toBe(false)
+  expect(isAtLeast('2.1.337', '2.1.337')).toBe(true)
+  expect(isAtLeast('2.1.340-dev.20261209.t101500.sha1a2b3c4', '2.1.337')).toBe(true)
+  expect(isAtLeast('2.2.0', '2.1.337')).toBe(true)
+  expect(isAtLeast('2.0.999', '2.1.337')).toBe(false)
 })
