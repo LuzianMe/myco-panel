@@ -667,19 +667,16 @@ export const POSES = {
       { row: 2, col: 22, art: ['h'] },
     ],
   },
-  // At work, other tools: a hammer held up as the wrench is, struck down now and then.
-  hammer: {
-    face: { row: 13, left: 12, right: 18 },
-    layers: [
-      arm(15, 7),
-      { row: 2, col: 22, art: ['.mmmmmmm', '.iiiiiii', '....t...', '....t...', '....t...', '....t...', '....t...', '....t...'] },
-      { row: 10, col: 22, art: ['...br..', '..brr..', '.bbr...', 'rbb....', 'bb.....'] },
-    ],
+  // At work, tending: a watering can held low at the side by its handle, its spout out to the right.
+  water: {
+    face: { row: 13, left: 11, right: 17 },
+    layers: [arm(15, 7), { row: 11, col: 24, art: ['.iiii..', '.i..i..', 'mmmmm.m', 'mmmmmmi', 'mmmmm..', 'iiiii..'] }, arm(15, 22, 'R')],
   },
-  // At a little laptop: eyes on the screen, both claws on the keys.
+  // A little laptop on its lap, over its legs: its screen faces the funguy, so we see the back of the lid (a cream
+  // mark for a logo) and the screen's light on its front; both claws on the keys at the sides.
   laptop: {
     face: { row: 11, left: 11, right: 17 },
-    layers: [{ row: 14, col: 7, art: ['...iiiiiiiiiii...', '...ieeeeeeeeei...', 'AA.ieeeeeeeeei.RR', 'AAmmmmmmmmmmmmmRR', '..iiiiiiiiiiiii..'] }],
+    layers: [{ row: 16, col: 7, art: ['...iiiiiiiiiii...', 'AA.immmmmmmmmi.RR', 'AA.immmmpmmmmi.RR', '..iiiiiiiiiiiii..'] }],
   },
   // A gear held up on its axle, turning (its teeth drawn with the motion).
   gear: {
@@ -718,8 +715,12 @@ export const POSES = {
   },
 } satisfies Record<string, { face: Face; layers: Layer[] }>
 export type Pose = keyof typeof POSES
+/** The poses that hold a tool up in the right claw, its arm drawn apart so it can reach. */
+const HOLDS_UP: Pose[] = ['links', 'gear']
+/** The poses that get what they hold out from under the cap when they start. */
+const TAKES_OUT: Pose[] = ['links', 'water', 'laptop', 'gear', 'used', 'look', 'changes']
 /** What the crab holds: drawn apart from it, moving on its own. */
-const HELD = 'pitmq'
+const HELD = 'pitmqe'
 
 /** A cell of the wrench arm: below the cap and right of the body, or right of the cap. */
 const isReach = (row: number, col: number) => (row >= 10 && row <= 11 && col >= 24) || (row >= 12 && col >= 22 && row <= 15)
@@ -773,7 +774,7 @@ const FACES: Record<string, { l: Px; r: Px }> = {
 export type FaceName = keyof typeof FACES
 
 /** How the big crab moves: calm at rest, and while Claude works a pattern for what it is doing. */
-export type Motion = 'calm' | 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'hammer' | 'typing' | 'gear' | 'ready'
+export type Motion = 'calm' | 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'water' | 'typing' | 'gear' | 'ready'
 
 /** A pattern: steps of whole pixels for the crab, frame by frame; its things held move freely. */
 type Script = {
@@ -842,10 +843,10 @@ const SCRIPTS: Record<Motion, Script> = {
     face: [['squint', 0.5], ['open', 0.5], ['squint', 0.5], ['open', 0.5], ['squint', 0.5], ['happy', 0.5]],
     body: [[0, 0, 0.5], [0, 1, 0.5]],
   },
-  // Hammering: a wind-up, a strike with a squint and the body pushing down, now and then a pleased look.
-  hammer: {
-    face: [['open', 0.5], ['squint', 0.4], ['open', 0.3], ['open', 0.5], ['squint', 0.4], ['open', 0.3], ['open', 0.5], ['squint', 0.4], ['happy', 0.3]],
-    body: [[0, 0, 0.8], [0, 1, 0.4]],
+  // Watering: eyes on the spot below the spout, a blink, a happy face as the little mushroom comes up.
+  water: {
+    face: [['downRight', 1.0], ['closed', 0.12], ['downRight', 0.68], ['happy', 0.6]],
+    body: [[0, 0, 1.8], [0, -1, 0.3], [0, 0, 0.3]],
   },
   // Typing: eyes on the screen, the claws tapping in turn, a blink, a little hop when the output comes.
   typing: {
@@ -892,7 +893,7 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
         put(side[j]![i] === 's' ? parts.side : parts.held, i, j, ch)
         const below = under[j]![i]!
         if (below !== '.') put(parts.body, i, j, below)
-      } else if (pose === 'links' && 'br'.includes(ch) && isReach(j, i)) put(j <= 11 ? parts.grip : parts.reach, i, j, ch)
+      } else if (HOLDS_UP.includes(pose) && 'br'.includes(ch) && isReach(j, i)) put(j <= 11 ? parts.grip : parts.reach, i, j, ch)
       else if (ch === 'A') put(parts.armL, i, j, ch)
       else if (ch === 'R') put(parts.armR, i, j, ch)
       else if (j >= legRow && 'l5678'.includes(ch)) {
@@ -976,6 +977,10 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       ? `<animateTransform attributeName="transform" type="translate" calcMode="spline" keyTimes="0;.5;1" keySplines="${ease};${ease}" values="0 0;0 ${r1(-lift)};0 0" ${loop(seconds, offset)}/>`
       : ''
   const d = r1(u * 0.5)
+  // Watering is told once, timed from when the can came out (`toolOut` seconds ago): once it is in place, the can
+  // tips, the drops fall and the little mushroom grows; then it stays, alive. Without that time: already grown.
+  const watered = pose === 'water' && loop && toolOut !== undefined ? 0.55 * TOOL_OUT_S - toolOut : undefined
+  const once = (seconds: number, after = 0) => `begin="${((watered ?? 0) + after).toFixed(2)}s" dur="${seconds}s" fill="freeze"`
   const heldMove =
     motion === 'reading'
       ? move('translate', `0 0;0 ${r1(u * 0.25)};0 0;0 ${r1(-u * 0.2)};0 0`, 1.6)
@@ -985,8 +990,8 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
           ? move('translate', `0 0;${r1(u * 0.4)} ${r1(-u * 0.4)};${r1(-u * 0.2)} 0;${r1(u * 0.5)} ${r1(u * 0.2)};0 0`, 0.7)
           : motion === 'shell'
             ? move('rotate', `0 ${at(26.5, 10.5)};-14 ${at(26.5, 10.5)};0 ${at(26.5, 10.5)};10 ${at(26.5, 10.5)};0 ${at(26.5, 10.5)}`, 1)
-            : motion === 'hammer'
-              ? move('rotate', `0 ${at(26.5, 10.5)};-22 ${at(26.5, 10.5)};28 ${at(26.5, 10.5)};0 ${at(26.5, 10.5)}`, 1.2)
+            : motion === 'water'
+              ? (watered !== undefined ? `<animateTransform attributeName="transform" type="rotate" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines="${ease};${ease};${ease};${ease}" values="${[0, 0, 22, 22, 0].map(a => `${a} ${at(25, 12)}`).join(';')}" ${once(WATER_S)}/>` : '')
               : motion === 'typing' || motion === 'gear'
                 ? ''
             : sway(u * 0.3, 2.8, 2.2)
@@ -1018,6 +1023,50 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       pixels(cloud, CREAM, shown(0.6)) +
       [1.0, 1.5, 2.0].map((on, k) => pixels([[24 + k * 2, 1]], GROUND, shown(on, 3.0))).join('') +
       pixels([[26, -1], [26, 0], [26, 2]], GROUND, shown(3.0))
+  }
+  if (pose === 'water') {
+    // Tipped, the can lets three drops fall from its spout, a pixel at a time. Where they land the mycelium spreads,
+    // then a little mushroom comes up, stem first, then its red cap. It stays: now and then it bobs, a double hop,
+    // and its roots creep on outward, slowly. Still, or with no start time: the mushroom grown.
+    const T = WATER_S
+    const growing = watered !== undefined
+    const cell = (col: number, row: number, color: string, show = '', extra = '') =>
+      `<rect x="${r1(x + col * u)}" y="${r1(y + row * u)}" width="${r1(u)}" height="${r1(u)}" fill="${color}" opacity="${growing && show ? 0 : 1}">` +
+      `${growing && show ? `<animate attributeName="opacity" calcMode="discrete" ${show}/>` : ''}${extra}</rect>`
+    const drops = growing
+      ? [0.45, 0.53, 0.61]
+          .map(a =>
+            cell(30, 14, '#8fd3ff', `values="0;1;0" keyTimes="0;${a.toFixed(2)};${(a + 0.12).toFixed(2)}" ${once(T)}`,
+              `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;0 ${r1(u)};0 ${r1(2 * u)}" keyTimes="0;${(a + 0.04).toFixed(2)};${(a + 0.08).toFixed(2)}" ${once(T)}/>`),
+          )
+          .join('')
+      : ''
+    const at = (on: number) => `values="0;1" keyTimes="0;${on.toFixed(2)}" ${once(T)}`
+    const grow = (cells: [number, number, string][], on: number) => cells.map(([col, row, color]) => cell(col, row, color, at(on))).join('')
+    const [ROOT, TIP, STEM, CAP, SPOT, GILL] = ['#f3e3d3', '#b9a597', '#f8dccb', '#e0503f', '#fff1e6', '#7a2e24']
+    // Roots creeping on after it has grown: a pixel every second or so, out along the ground both ways.
+    const creep = ([[21, 22, TIP], [22, 22, ROOT], [20, 21, TIP], [21, 21, TIP], [19, 22, TIP], [20, 22, ROOT], [18, 21, TIP]] as [number, number, string][])
+      .map(([col, row, color], k) => cell(col, row, color, `values="0;1" keyTimes="0;1" ${once(1.2, T + 1.2 * k)}`))
+      .join('')
+    // The cap and gills hop a pixel, twice, every few seconds; a stem pixel under the cap shows while it is up.
+    const bob = loop
+      ? `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;0 ${r1(-u)};0 0;0 ${r1(-u)};0 0" keyTimes="0;.06;.12;.18;.24" ` +
+        (growing ? `begin="${((watered ?? 0) + T).toFixed(2)}s" dur="3.2s" repeatCount="indefinite"` : loop(3.2)) +
+        '/>'
+      : ''
+    const sprout =
+      grow([[27, 22, ROOT], [28, 22, ROOT], [29, 22, ROOT]], 0.48) +
+      grow([[25, 22, ROOT], [26, 22, ROOT], [30, 22, ROOT], [26, 21, TIP]], 0.54) +
+      grow([[23, 22, TIP], [24, 22, ROOT], [24, 21, TIP], [22, 21, TIP], [30, 21, TIP]], 0.6) +
+      grow([[28, 21, STEM]], 0.64) +
+      grow([[28, 20, STEM], [28, 19, STEM]], 0.7) +
+      `<g>${bob}` +
+      grow([[27, 20, GILL], [29, 20, GILL]], 0.7) +
+      grow([[26, 19, CAP], [27, 19, CAP], [28, 19, CAP], [29, 19, CAP], [30, 19, CAP]], 0.74) +
+      grow([[27, 17, CAP], [28, 17, SPOT], [29, 17, CAP], [26, 18, SPOT], [27, 18, CAP], [28, 18, CAP], [29, 18, CAP], [30, 18, SPOT]], 0.8) +
+      `</g>` +
+      (growing ? creep : '')
+    around += drops + sprout
   }
   if (motion === 'ready') {
     // A speech bubble up at the right with a "!", its tail toward the cap; it pops a little with each hop.
@@ -1064,19 +1113,16 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     const id = `paper${++lensCount}`
     writing = `<clipPath id="${id}"><rect x="${r1(x + u)}" y="${r1(y + 12 * u)}" width="${r1(5 * u)}" height="${r1(9 * u)}"/></clipPath><g clip-path="url(#${id})"><g>${roll}${ink}</g></g>`
   }
-  // The laptop's screen: a prompt, a command typed a pixel at a time, its output, then a clear screen.
+  // The laptop's screen light on the funguy's front, just over the lid: a green glow that flickers as it types.
   let screen = ''
   if (pose === 'laptop') {
-    const T = 4.22
-    const green = '#a6ec6c'
-    const pixel = (col: number, row: number, color: string, on?: number) => {
-      const show = loop && on !== undefined ? `<animate attributeName="opacity" calcMode="discrete" values="0;1;0" keyTimes="0;${on.toFixed(3)};.95" ${loop(T)}/>` : ''
-      return `<rect x="${r1(x + col * u)}" y="${r1(y + row * u)}" width="${r1(u)}" height="${r1(u)}" fill="${color}" opacity="${loop && on !== undefined ? 0 : 1}">${show}</rect>`
-    }
-    screen =
-      pixel(11, 15, green) +
-      [13, 14, 15, 16, 17, 18].map((col, k) => pixel(col, 15, CREAM, loop ? 0.08 + k * 0.08 : undefined)).join('') +
-      [11, 12, 13, 14, 15].map(col => pixel(col, 16, green, loop ? 0.62 : undefined)).join('')
+    const glow = (row: number, from: number, to: number, base: number) =>
+      Array.from({ length: to - from + 1 }, (_, k) =>
+        `<rect x="${r1(x + (from + k) * u)}" y="${r1(y + row * u)}" width="${r1(u)}" height="${r1(u)}" fill="#a6ec6c" opacity="${base}">` +
+          (loop ? `<animate attributeName="opacity" calcMode="discrete" values="${base};${(base * 1.6).toFixed(2)};${(base * 0.7).toFixed(2)};${(base * 1.3).toFixed(2)};${base}" ${loop(1.3, k * 0.17)}/>` : '') +
+          `</rect>`,
+      ).join('')
+    screen = glow(15, 11, 19, 0.5) + glow(14, 12, 18, 0.25)
   }
   // The gear: its teeth square on and turned an eighth, in turn, so it spins in whole pixels.
   let cog = ''
@@ -1097,9 +1143,14 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   // pink flesh, a dark wet hollow, strands still stretched between, a drip or two), the tool comes up out of the
   // hollow and the cap drops back shut. Played once, timed from when the tool was picked (`toolOut` seconds ago),
   // so a redraw does not play it again.
-  let lift = ''
+  let gore = ''
+  let lid = ''
+  let pull = ''
   let fetch = ''
-  if (loop && toolOut !== undefined && toolOut < TOOL_OUT_S && ['links', 'hammer', 'laptop', 'gear'].includes(pose)) {
+  let settled = ''
+  if (loop && toolOut !== undefined && toolOut < TOOL_OUT_S && TAKES_OUT.includes(pose)) {
+    // The scroll is held at the left: for it the lid hinges on the right and opens on the left.
+    const isLeft = pose === 'changes'
     const once = `begin="-${toolOut.toFixed(2)}s" dur="${TOOL_OUT_S}s" fill="freeze"`
     const UP = 5
     const isCap = (j: number, i: number) => j >= 4 && j <= 9 && 'cdw'.includes(solid[j]?.[i] ?? '.')
@@ -1118,20 +1169,20 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     ]
     const across = cols[9] ?? []
     const l = Math.min(...across)
-    GORE.forEach((line, k) => [...line].forEach((ch, i) => set(inside, l + i + 1, 10 - GORE.length + k + 1, Number(ch))))
+    GORE.forEach((line, k) => [...(isLeft ? [...line].reverse().join('') : line)].forEach((ch, i) => set(inside, l + i + 1, 10 - GORE.length + k + 1, Number(ch))))
     // A vault lid, hinged at the cap's left edge: each column lifts by its distance from the hinge, in whole
     // pixels, so it tilts open on the side the tool comes out, a stage at a time.
     const [hinge, far] = [Math.min(...across), Math.max(...across)]
     const tilted = (open: number) => {
       const lid = part()
       solid.forEach((row, j) =>
-        [...row].forEach((ch, i) => isCap(j, i) && put(lid, i, j - Math.round((open * (i - hinge)) / (far - hinge)), ch)),
+        [...row].forEach((ch, i) => isCap(j, i) && put(lid, i, j - Math.round((open * (isLeft ? far - i : i - hinge)) / (far - hinge)), ch)),
       )
       return draw(lid)
     }
     const stage = (open: number, on: string[]) =>
       `<g opacity="${on[0]}"><animate attributeName="opacity" calcMode="discrete" values="${on.join(';')}" keyTimes="0;.04;.08;.7;.74" ${once}/>${tilted(open)}</g>`
-    const drips = [17, 21]
+    const drips = (isLeft ? [9, 13] : [17, 21])
       .map(
         (i, k) =>
           `<rect x="${r1(x + i * u)}" y="${r1(y + 6 * u)}" width="${r1(u)}" height="${r1(u)}" fill="${FLESH[0]}" opacity="0">` +
@@ -1139,20 +1190,26 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
           `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;0 ${r1(u)};0 ${r1(2 * u)}" keyTimes="0;${(0.35 + k * 0.08).toFixed(2)};${(0.5 + k * 0.08).toFixed(2)}" ${once}/></rect>`,
       )
       .join('')
-    lift =
-      `<g><animate attributeName="opacity" calcMode="discrete" values="1;0" keyTimes="0;.8" ${once}/>` +
-      paint(inside, [GROUND, ...FLESH], x - u, y - u, u) +
-      drips +
-      // Ajar, half open, wide open, half shut again, ajar; then it closes (the drawing under shows the cap at rest).
-      stage(1, ['1', '0', '0', '0', '1']) +
-      stage(3, ['0', '1', '0', '1', '0']) +
-      stage(UP, ['0', '0', '1', '0', '0']) +
-      `</g>`
-    // Held up high, it rises out of the hollow; the laptop comes down out of it.
-    const from = pose === 'laptop' ? -4 : 3
-    fetch =
-      `<animate attributeName="opacity" calcMode="discrete" values="0;1" keyTimes="0;.3" ${once}/>` +
-      `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 ${r1(from * u)};0 ${r1(Math.sign(from) * 2 * u)};0 ${r1(Math.sign(from) * u)};0 0" keyTimes="0;.38;.46;.54" ${once}/>`
+    const gone = `<animate attributeName="opacity" calcMode="discrete" values="1;0" keyTimes="0;.8" ${once}/>`
+    gore = `<g>${gone}${paint(inside, [GROUND, ...FLESH], x - u, y - u, u)}${drips}</g>`
+    // Ajar, half open, wide open, half shut again, ajar; then it closes (the drawing under shows the cap at rest).
+    lid = `<g>${gone}${stage(1, ['1', '0', '0', '0', '1'])}${stage(3, ['0', '1', '0', '1', '0'])}${stage(UP, ['0', '0', '1', '0', '0'])}</g>`
+    // The claw goes in under the lid, into the hollow, and pulls the tool out: the arm, claw and tool move as one,
+    // drawn over the insides and under the lid. The laptop pops out of the cap and drops into the waiting claws.
+    // The laptop starts inside the cap's open side, half under the lid, and comes down and across into the claws.
+    // The book and the lens come out of it the same way; the scroll out of the left side, down to the left.
+    const isLaptop = ['laptop', 'used', 'look', 'changes'].includes(pose)
+    const path =
+      pose === 'changes' ? [[4, -7], [4, -7], [4, -7], [3, -5], [1, -2], [0, 0]]
+      : pose === 'look' ? [[3, -6], [3, -6], [3, -6], [2, -4], [1, -2], [0, 0]]
+      : isLaptop ? [[3, -9], [3, -9], [3, -9], [2, -6], [1, -3], [0, 0]]
+      : [[-1, -1], [-2, -3], [-2, -3], [-1, -2], [0, -1], [0, 0]]
+    const times = '0;.08;.22;.32;.42;.52'
+    pull = `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="${path.map(([dx, dy]) => px(dx!, dy!)).join(';')}" keyTimes="${times}" ${once}/>`
+    // The tool is in the hollow till the claw has it; the laptop shows as soon as the cap is wide open.
+    fetch = `<animate attributeName="opacity" calcMode="discrete" values="0;1" keyTimes="0;${isLaptop ? '.1' : '.3'}" ${once}/>`
+    // Held still while it comes out, as the gear is; its own motion (a swing, a crank) starts once it is in place.
+    settled = once
   }
   const panes: Bits = new Map()
   glass.forEach((row, j) => [...row].forEach((ch, i) => ch === 'o' && set(panes, i + 1, j + 1, 0)))
@@ -1175,8 +1232,20 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   }
   const legs = `<g>${yOnly(script.legsA)}${draw(parts.legsA)}</g><g>${yOnly(script.legsB)}${draw(parts.legsB)}</g>`
   const arms = `<g>${xy(script.armL)}${draw(parts.armL)}</g><g>${xy(script.armR)}${draw(parts.armR)}</g>`
-  const held = parts.held.bits.size ? `<g>${fetch}<g>${heldMove}${draw(parts.held)}${tint}${page}</g></g>` : ''
-  const sideHeld = parts.side.bits.size ? `<g>${sideMove}${draw(parts.side)}${writing}</g>` : ''
+  // While a tool comes out: a still copy until it is in place, then the moving one.
+  const swap = (from: string, to: string) => `<animate attributeName="opacity" calcMode="discrete" values="${from};${to}" keyTimes="0;.55" ${settled}/>`
+  const still = (art: string) => (settled ? `<g>${swap('1', '0')}${art}</g>` : '')
+  const moving = (art: string) => (settled ? `<g opacity="0">${swap('0', '1')}${art}</g>` : art)
+  const held = parts.held.bits.size
+    ? `<g>${fetch}${still(draw(parts.held) + tint)}${moving(`<g>${heldMove}${draw(parts.held)}${tint}${page}</g>`)}</g>`
+    : ''
+  const sideArt = `<g>${sideMove}${draw(parts.side)}${writing}</g>`
+  // The scroll, when it is what comes out of the cap: still till it is in place, as a tool is.
+  const sideHeld = !parts.side.bits.size
+    ? ''
+    : pose === 'changes' && settled
+      ? `<g>${pull}<g>${fetch}${still(draw(parts.side))}${moving(sideArt)}</g></g>`
+      : sideArt
   const reach = draw(parts.grip) + draw(parts.reach)
   if (motion === 'shell' && pose === 'links' && loop) {
     // Arm, claw and wrench crank as one, a pixel round a small square, the arm keeping its shape;
@@ -1185,12 +1254,17 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     for (const row of [12, 13, 14]) put(tuck, 21, row, 'b')
     for (const key of parts.body.bits.keys()) tuck.ground.delete(key)
     const crank = steps([[px(0, 0), 0.25], [px(1, 0), 0.25], [px(1, 1), 0.25], [px(0, 1), 0.25]])
-    return `<g>${xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${arms}${lens}${sideHeld}<g>${crank}${draw(tuck)}${reach}${held}</g>${lift}</g>${around}</g>`
+    return `<g>${xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${arms}${lens}${sideHeld}<g>${pull}${still(reach + `<g>${fetch}${draw(parts.held)}</g>`)}${moving(`<g>${crank}${draw(tuck)}${reach}${held}</g>`)}</g>${lid}</g>${around}</g>`
   }
   // The legs stay on the ground; the body, with its arms and what it holds, steps above them.
-  return `<g>${xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${arms}${reach}${lens}${held}${sideHeld}<g>${fetch}${screen}${cog}</g>${lift}</g>${around}</g>`
+  const tool = `${reach}<g>${fetch}${lens}</g>${held}<g>${fetch}${screen}${cog}</g>`
+  // Writing: the scroll comes out (above); the quill is in the claw already.
+  const inHand = pose === 'changes' ? `${arms}${tool}` : `${arms}<g>${pull}${tool}</g>`
+  return `<g>${xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${inHand}${sideHeld}${lid}</g>${around}</g>`
 }
 let lensCount = 0
+/** One round of watering, in seconds: the can tips, the drops fall, the little mushroom comes up. */
+const WATER_S = 2.4
 /** How long getting a tool out from under the cap takes, in seconds. */
 export const TOOL_OUT_S = 0.9
 

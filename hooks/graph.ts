@@ -346,7 +346,7 @@ function framed(scene: Scene, area: Box, active: Dot | undefined, loop: (seconds
  * crab at rest in the room left beside or below it.
  */
 /** The big crab's pose for what Claude is doing. */
-export const WORKING = { thinking: 'think', reading: 'used', searching: 'look', editing: 'changes', shell: 'links', hammer: 'hammer', typing: 'laptop', gear: 'gear' } as const
+export const WORKING = { thinking: 'think', reading: 'used', searching: 'look', editing: 'changes', shell: 'links', water: 'water', typing: 'laptop', gear: 'gear' } as const
 
 /** The big crab at rest, in idle, standing on the floor of `area`: at its right, or in the middle. */
 function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middle' = 'right'): string {

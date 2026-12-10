@@ -35,7 +35,7 @@ declare module 'claude-code' {
       /** Bumped a few times a second while the crab walks on a terminal, which plays no animation. */
       crabTick: Shaped<number>
       /** What Claude did last in the running turn, for the big crab's working pose. */
-      activity: Shaped<'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'hammer' | 'typing' | 'gear'>
+      activity: Shaped<'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'water' | 'typing' | 'gear'>
       /** While the person types and Claude rests: how far along its line the caret is, in sixths; -1 when not typing. */
       typing: Shaped<number>
       /** A turn has ended and the person has done nothing in the app since, for the big crab's ready pose. */

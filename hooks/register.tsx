@@ -27,7 +27,7 @@ import {
 } from './notes'
 import { cells } from './cells'
 import { SOFT, areasOf, cut, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
-import { TOOL_OUT_S, type Clock, type Pose } from './pixel'
+import type { Clock, Pose } from './pixel'
 import { changePages, drawBuddy, drawIcon, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
 const PANE = 'myco-panel'
@@ -58,10 +58,10 @@ const viewAtom = atom({ plugin: 'myco-panel', key: 'view' } as const, 'map' as '
 const crabAtom = atom({ plugin: 'myco-panel', key: 'crab' } as const, [] as Step[], { shape: 'crab-1' })
 const tickAtom = atom({ plugin: 'myco-panel', key: 'crabTick' } as const, 0, { shape: 'tick-1' })
 const settledAtom = atom({ plugin: 'myco-panel', key: 'crabSettled' } as const, 0, { shape: 'settled-1' })
-type Activity = 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'hammer' | 'typing' | 'gear'
-// Running commands is most of the work, so the funguy has several ways to be at it: a wrench, a hammer, a laptop, a gear.
+type Activity = 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'water' | 'typing' | 'gear'
+// Running commands is most of the work, so the funguy has several ways to be at it: a wrench, a watering can, a laptop, a gear.
 // One is picked at random when commands start, never the last one again, and another after a while of steady work.
-const AT_WORK: Activity[] = ['shell', 'hammer', 'typing', 'gear']
+const AT_WORK: Activity[] = ['shell', 'water', 'typing', 'gear']
 const AT_WORK_MS = 25_000
 let atWork = { tool: 'shell' as Activity, since: 0 }
 const toolFor = (current: Activity, now: number): Activity => {
@@ -70,9 +70,14 @@ const toolFor = (current: Activity, now: number): Activity => {
   atWork = { tool: others[Math.floor(Math.random() * others.length)]!, since: now }
   return atWork.tool
 }
-/** Seconds since the tool in hand came out, while its cap-lift is still playing. */
+const DEMO_MS = 4_000
+let isDemo = false
+/** What the funguy holds for each activity comes out from under its cap when it starts: tools, the book, lens, scroll. */
+const TAKES_OUT: Activity[] = [...AT_WORK, 'reading', 'searching', 'editing']
+let takenOutAt = 0
+/** Seconds since what is in hand came out: its cap-lift plays in the first of them, the watering after. */
 const toolOutAt = (activity: Activity, now: number): number | undefined =>
-  AT_WORK.includes(activity) && now - atWork.since < TOOL_OUT_S * 1000 ? (now - atWork.since) / 1000 : undefined
+  TAKES_OUT.includes(activity) ? (now - takenOutAt) / 1000 : undefined
 const activityAtom = atom({ plugin: 'myco-panel', key: 'activity' } as const, 'thinking' as Activity, { shape: 'activity-1' })
 /** What a tool call is, for the big crab: anything else is thinking between tools. */
 const ACTIVITY: Record<string, Activity> = {
@@ -377,7 +382,7 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: 'myco-panel',
       description: 'Show MyCo-Panel; give a folder to point it at a notes repository',
-      argumentHint: '[folder | map URL]',
+      argumentHint: '[folder | map URL | demo]',
     })
     const kept = await read($, rootAtom)
     const home = await homeOf($)
@@ -397,6 +402,31 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'myco-panel' }, async ($, e) => {
     const wanted = e.args.trim()
     if (wanted === 'size') return { text: `Pane last drawn: ${lastSize}` }
+    // A demo of the funguy at work, to watch its tools without a turn: on, it works with a new tool every few
+    // seconds, getting each out from under its cap; run again to stop.
+    if (wanted === 'demo') {
+      isDemo = !isDemo
+      if (!isDemo) {
+        await update($, runningAtom, () => false)
+        await update($, activityAtom, () => 'thinking')
+        return { text: 'MyCo-Panel demo: off.' }
+      }
+      const step = async () => {
+        if (!isDemo) return
+        // Any pose that holds something, never the one before.
+        const before = await read($, activityAtom)
+        const others = TAKES_OUT.filter(one => one !== before)
+        const tool = others[Math.floor(Math.random() * others.length)]!
+        const at = await $.clock.now()
+        if (AT_WORK.includes(tool)) atWork = { tool, since: at }
+        takenOutAt = at
+        await update($, runningAtom, () => true)
+        await update($, activityAtom, () => tool)
+        $.clock.after(DEMO_MS, () => void step())
+      }
+      await step()
+      return { text: 'MyCo-Panel demo: on, something new out from under the cap every few seconds. Run /myco-panel demo again to stop.' }
+    }
     const map = /^map(?:\s+(\S+))?$/.exec(wanted)
     if (map) {
       const root = await read($, rootAtom)
@@ -424,7 +454,9 @@ export const register: Register = (on, options) => {
     // Only a change redraws: a run of reads draws once.
     const current = await read($, activityAtom)
     const kind = ACTIVITY[e.tool] ?? 'thinking'
-    const doing = kind === 'shell' ? toolFor(current, await $.clock.now()) : kind
+    const at = await $.clock.now()
+    const doing = kind === 'shell' ? toolFor(current, at) : kind
+    if (current !== doing) takenOutAt = at
     if (current !== doing) await update($, activityAtom, () => doing)
     const ran = await next(e)
     // Watching only: a failure here must never change the call's answer.
@@ -471,6 +503,7 @@ export const register: Register = (on, options) => {
   on('turn.start', async ($, e, next) => {
     // A subagent's start is part of the request already running.
     if (!e.agentId) {
+      isDemo = false
       await update($, typingAtom, () => -1)
       await update($, readyAtom, () => false)
       await update($, runningAtom, () => true)
