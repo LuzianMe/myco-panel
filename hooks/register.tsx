@@ -62,7 +62,7 @@ type Activity = 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'wa
 // Running commands is most of the work, so the funguy has several ways to be at it: a wrench, a watering can, a laptop, a gear.
 // One is picked at random when commands start, never the last one again, and another after a while of steady work.
 const AT_WORK: Activity[] = ['shell', 'water', 'typing', 'gear']
-const AT_WORK_MS = 25_000
+const AT_WORK_MS = 15_000
 let atWork = { tool: 'shell' as Activity, since: 0 }
 const toolFor = (current: Activity, now: number): Activity => {
   if (AT_WORK.includes(current) && now - atWork.since < AT_WORK_MS) return current
