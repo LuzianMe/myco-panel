@@ -26,8 +26,8 @@ import {
   isAtLeast,
 } from './notes'
 import { cells } from './cells'
-import { SOFT, areasOf, cut, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
-import type { Clock, Pose } from './pixel'
+import { mapCrab, SOFT, areasOf, cut, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
+import { SCRATCH_S, type Clock, type Pose } from './pixel'
 import { changePages, drawBuddy, drawIcon, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
 const PANE = 'myco-panel'
@@ -57,6 +57,8 @@ const viewAtom = atom({ plugin: 'myco-panel', key: 'view' } as const, 'map' as '
 // Where the crab has been sent, oldest first; it walks them in turn. Only ever added to.
 const crabAtom = atom({ plugin: 'myco-panel', key: 'crab' } as const, [] as Step[], { shape: 'crab-1' })
 const tickAtom = atom({ plugin: 'myco-panel', key: 'crabTick' } as const, 0, { shape: 'tick-1' })
+// When the funguy last scratched under its cap (at random while at rest, or after three clicks on it).
+const scratchAtom = atom({ plugin: 'myco-panel', key: 'scratch' } as const, 0, { shape: 'scratch-1' })
 const settledAtom = atom({ plugin: 'myco-panel', key: 'crabSettled' } as const, 0, { shape: 'settled-1' })
 type Activity = 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'water' | 'typing' | 'gear'
 // Running commands is most of the work, so the funguy has several ways to be at it: a wrench, a watering can, a laptop, a gear.
@@ -71,6 +73,35 @@ const toolFor = (current: Activity, now: number): Activity => {
   return atWork.tool
 }
 const DEMO_MS = 4_000
+// At rest, now and then (one to five minutes apart, at random) the funguy scratches its brain under the cap.
+const SCRATCH_GAP_MS = [60_000, 300_000] as const
+let isScratchPlanned = false
+let clicks: number[] = []
+async function scratchNow($: EngineInterface) {
+  const at = await $.clock.now()
+  await update($, scratchAtom, () => at)
+  // One more drawing once it is over, so the cap is back at rest.
+  $.clock.after(SCRATCH_S * 1000 + 150, () => void update($, settledAtom, k => k + 1))
+}
+function planScratch($: EngineInterface) {
+  const [least, most] = SCRATCH_GAP_MS
+  $.clock.after(least + Math.random() * (most - least), async () => {
+    if (!(await read($, runningAtom)) && !isDemo) await scratchNow($)
+    planScratch($)
+  })
+}
+/** A click on the funguy (on the map or under the tabs): three close together and it scratches its brain. */
+async function pokeFunguy($: EngineInterface) {
+  const at = await $.clock.now()
+  clicks = [...clicks.filter(t => at - t < 1500), at]
+  if (clicks.length >= 3) {
+    clicks = []
+    await scratchNow($)
+  }
+}
+/** Seconds since the scratch began, while it plays and Claude is at rest. */
+const scratchAt = (at: number, now: number, isRunning: boolean): number | undefined =>
+  !isRunning && at > 0 && now - at < SCRATCH_S * 1000 ? (now - at) / 1000 : undefined
 let isDemo = false
 /** What the funguy holds for each activity comes out from under its cap when it starts: tools, the book, lens, scroll. */
 const TAKES_OUT: Activity[] = [...AT_WORK, 'reading', 'searching', 'editing']
@@ -379,10 +410,14 @@ export const register: Register = (on, options) => {
   installMap = typeof options.mapUrl === 'string' && /^https?:\/\//.test(options.mapUrl.trim()) ? options.mapUrl.trim() : ''
 
   on('session.start', async ($, e, next) => {
+    if (!isScratchPlanned) {
+      isScratchPlanned = true
+      planScratch($)
+    }
     await $.command.register({
       name: 'myco-panel',
       description: 'Show MyCo-Panel; give a folder to point it at a notes repository',
-      argumentHint: '[folder | map URL | demo]',
+      argumentHint: '[folder | map URL | demo | scratch]',
     })
     const kept = await read($, rootAtom)
     const home = await homeOf($)
@@ -404,6 +439,13 @@ export const register: Register = (on, options) => {
     if (wanted === 'size') return { text: `Pane last drawn: ${lastSize}` }
     // A demo of the funguy at work, to watch its tools without a turn: on, it works with a new tool every few
     // seconds, getting each out from under its cap; run again to stop.
+    // The scratch under the cap, now, to watch it without waiting for the random one (Claude at rest, not in the demo).
+    if (wanted === 'scratch') {
+      isDemo = false
+      await update($, runningAtom, () => false)
+      await scratchNow($)
+      return { text: 'MyCo-Panel: the funguy scratches its brain (on any tab but Map, and on the map).' }
+    }
     if (wanted === 'demo') {
       isDemo = !isDemo
       if (!isDemo) {
@@ -711,6 +753,7 @@ export const register: Register = (on, options) => {
             isRunning,
             activity,
             toolOut: isRunning ? toolOutAt(activity, now) : undefined,
+            scratch: scratchAt(await read($, scratchAtom), now, isRunning),
             isStill,
             endedAt: endedAt || undefined,
             width,
@@ -742,6 +785,19 @@ export const register: Register = (on, options) => {
           <Box position="absolute" top={0} left={0}>
             <Svg width={width} height={height} source={layer} alt="" isInteractive />
           </Box>
+          {/* Over the funguy: a click area, three clicks and it scratches its brain. */}
+          {mapCrab ? (
+            <Box
+              key="funguy-spot"
+              position="absolute"
+              top={Math.floor(mapCrab.top / ROW_PX)}
+              left={Math.floor(mapCrab.left / COLUMN_PX)}
+            >
+              <Button key="funguy-map" plain label="Funguy" onPress={() => pokeFunguy($)}>
+                <Svg width={mapCrab.width} height={mapCrab.height} source={`<svg xmlns="http://www.w3.org/2000/svg" width="${mapCrab.width}" height="${mapCrab.height}"/>`} alt="" />
+              </Button>
+            </Box>
+          ) : null}
           {/* While the crab waits: a cell that hears the window coming back into focus. */}
           {Client && isReady && !isRunning ? <Client key="focus" module="./focus.tsx" width={1} height={1} /> : null}
         </Box>
@@ -1036,8 +1092,15 @@ export const register: Register = (on, options) => {
         : view === 'changes'
           ? 'changes'
           : view
-      const sheet = drawBuddy(pose, timeline, Math.min(width, 720), Math.min(360, rows * ROW_PX - taken), isStill, isRunning ? activity : 'calm', isRunning ? toolOutAt(activity, now) : undefined)
-      if (sheet) buddy = <Svg width={Math.min(width, 720)} height={sheet.height} source={sheet.source} alt="" />
+      // A scratch under the cap is done in the plain pose, its right claw free.
+      const scratch = scratchAt(await read($, scratchAtom), now, isRunning)
+      const sheet = drawBuddy(scratch !== undefined ? 'idle' : pose, timeline, Math.min(width, 720), Math.min(360, rows * ROW_PX - taken), isStill, isRunning ? activity : 'calm', isRunning ? toolOutAt(activity, now) : undefined, scratch)
+      if (sheet)
+        buddy = (
+          <Button key="funguy" plain label="Funguy" onPress={() => pokeFunguy($)}>
+            <Svg width={Math.min(width, 720)} height={sheet.height} source={sheet.source} alt="" />
+          </Button>
+        )
     }
     const show = (next: 'map' | 'used' | 'look' | 'changes' | 'links') => async () => {
       await back($)

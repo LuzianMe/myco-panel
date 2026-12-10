@@ -181,6 +181,8 @@ export type Scene = {
   activity?: Motion
   /** Seconds since the tool in hand was picked: the cap lifts and it comes out once. */
   toolOut?: number
+  /** Seconds since a scratch under the cap began, at rest. */
+  scratch?: number
   /** Notes touched in the current turn, in the order first touched. */
   trail: string[]
   isRunning: boolean
@@ -348,6 +350,9 @@ function framed(scene: Scene, area: Box, active: Dot | undefined, loop: (seconds
 /** The big crab's pose for what Claude is doing. */
 export const WORKING = { thinking: 'think', reading: 'used', searching: 'look', editing: 'changes', shell: 'links', water: 'water', typing: 'laptop', gear: 'gear' } as const
 
+/** Where the big crab was last drawn on the map, in pane pixels: the panel lays a click area over it. */
+export let mapCrab: { left: number; top: number; width: number; height: number } | undefined
+
 /** The big crab at rest, in idle, standing on the floor of `area`: at its right, or in the middle. */
 function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middle' = 'right'): string {
   // The map is drawn zoomed; the crab is drawn in screen pixels, so each of its pixels covers whole ones and no seam
@@ -362,6 +367,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   const [cw, ch] = [(BIG.cols + 2) * u, (BIG.rows + 2) * u]
   const x = align === 'middle' ? Math.round(box.x + (box.w - BIG.cols * u) / 2) : Math.round(box.x + box.w - cw - u)
   const y = Math.round(box.y + box.h - ch - 4)
+  mapCrab = { left: x - u, top: y - u, width: cw, height: ch }
   const now = scene.now
   const loop = scene.isStill ? undefined : (seconds: number, offset = 0) => `begin="-${n((now / 1000 + offset) % seconds)}s" dur="${seconds}s" repeatCount="indefinite"`
   const timeline = crabTimeline(graph, scene.steps ?? [], now)
@@ -375,7 +381,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   const [ex, ey] = [x + eyes.col * u, y + eyes.row * u]
   // The prompt box is left of the pane and about level with its foot: the caret's start far left, its end near.
   const typed = atRest && scene.typing !== undefined ? toward(-40 - (1 - scene.typing) * 520 - ex, scene.height - 24 - ey) : undefined
-  const crab = bigCrabWalk(x, y, u, pose, timeline, loop, doing ?? (isReady ? 'ready' : 'calm'), typed, scene.toolOut)
+  const crab = bigCrabWalk(x, y, u, pose, timeline, loop, doing ?? (isReady ? 'ready' : 'calm'), typed, scene.toolOut, scene.scratch)
   const scale = `scale(${(1 / k).toFixed(6)})`
   // At rest and not watching the caret, it watches the pointer: the whole crab is drawn in the tooltips' frame then,
   // its looks over it, so its eyes and body keep one clock. Drawn in the image under the frame and looks in the

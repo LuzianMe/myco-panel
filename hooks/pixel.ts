@@ -867,7 +867,9 @@ const SCRIPTS: Record<Motion, Script> = {
  * notes it has landed on, oldest first, place by place as the small crab is. With `loop` it moves to
  * `motion`'s pattern: its own body, eyes, arms and legs in whole pixels, the things it holds freely.
  */
-export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: string[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName, toolOut?: number): string {
+export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: string[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName, toolOut?: number, scratch?: number): string {
+  // Now and then at rest (`scratch` seconds ago) it lifts its cap and scratches the brain under it, eyes shut happy.
+  const scratching = loop !== undefined && scratch !== undefined && scratch >= 0 && scratch < SCRATCH_S && (pose === 'idle' || pose === 'think')
   const p = soaked(landed)
   const colors: Record<string, string> = {
     c: p.cap, d: shade(p.cap, -0.22), w: p.spot, g: p.gill, b: p.body,
@@ -945,7 +947,8 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   }
   const faces = (() => {
     // Looking at something: the eyes stay on it.
-    const frames = gaze ? [[gaze, 1] as [FaceName, number]] : loop ? script.face : [[motion === 'ready' ? 'happy' : 'open', 1] as [FaceName, number]]
+    const look = scratching ? 'happy' : gaze
+    const frames = look ? [[look, 1] as [FaceName, number]] : loop ? script.face : [[motion === 'ready' ? 'happy' : 'open', 1] as [FaceName, number]]
     const names = [...new Set(frames.map(f => f[0]))]
     if (names.length === 1) return eyes(names[0]!)
     const total = frames.reduce((sum, f) => sum + f[1], 0)
@@ -1148,11 +1151,14 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   let pull = ''
   let fetch = ''
   let settled = ''
-  if (loop && toolOut !== undefined && toolOut < TOOL_OUT_S && TAKES_OUT.includes(pose)) {
+  let scratchArm = ''
+  if ((loop && toolOut !== undefined && toolOut < TOOL_OUT_S && TAKES_OUT.includes(pose)) || scratching) {
     // The scroll is held at the left: for it the lid hinges on the right and opens on the left.
-    const isLeft = pose === 'changes'
-    const once = `begin="-${toolOut.toFixed(2)}s" dur="${TOOL_OUT_S}s" fill="freeze"`
-    const UP = 5
+    const isLeft = pose === 'changes' && !scratching
+    const once = scratching
+      ? `begin="-${scratch!.toFixed(2)}s" dur="${SCRATCH_S}s" fill="freeze"`
+      : `begin="-${toolOut!.toFixed(2)}s" dur="${TOOL_OUT_S}s" fill="freeze"`
+    const UP = scratching ? 7 : 5 // a scratch opens it a little wider, so the brain shows
     const isCap = (j: number, i: number) => j >= 4 && j <= 9 && 'cdw'.includes(solid[j]?.[i] ?? '.')
     // The insides, in the room the cap leaves: 1 flesh, 2 deep, 3 hollow, 4 wet shine, 5 strand, 6 gill rib.
     const FLESH = ['#ec9f86', '#b8402f', '#6b1d16', '#ffe6d8', '#f8dccb', '#c97a68']
@@ -1167,6 +1173,7 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       '2353335333353335332',
       '1121141121112114121',
     ]
+    // A scratch shows the same insides: that is the brain it scratches.
     const across = cols[9] ?? []
     const l = Math.min(...across)
     GORE.forEach((line, k) => [...(isLeft ? [...line].reverse().join('') : line)].forEach((ch, i) => set(inside, l + i + 1, 10 - GORE.length + k + 1, Number(ch))))
@@ -1191,9 +1198,21 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       )
       .join('')
     const gone = `<animate attributeName="opacity" calcMode="discrete" values="1;0" keyTimes="0;.8" ${once}/>`
-    gore = `<g>${gone}${paint(inside, [GROUND, ...FLESH], x - u, y - u, u)}${drips}</g>`
+    gore = `<g>${gone}${paint(inside, [GROUND, ...FLESH], x - u, y - u, u)}${scratching ? '' : drips}</g>`
     // Ajar, half open, wide open, half shut again, ajar; then it closes (the drawing under shows the cap at rest).
     lid = `<g>${gone}${stage(1, ['1', '0', '0', '0', '1'])}${stage(3, ['0', '1', '0', '1', '0'])}${stage(UP, ['0', '0', '1', '0', '0'])}</g>`
+    if (scratching) {
+      // The free right arm stretches up from its nub along the body's side, in under the lid, and scratches: the claw
+      // goes back and forth a pixel while the eyes are shut happy; then it comes down and the lid shuts.
+      const reachUp = part()
+      for (let row = 8; row <= 14; row++) for (const col of [22, 23]) put(reachUp, col, row, 'r')
+      for (const key of [...parts.body.bits.keys(), ...parts.armR.bits.keys()]) reachUp.ground.delete(key)
+      const rub = `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;${px(-1, 0)};0 0;${px(-1, 0)};0 0;${px(-1, 0)};0 0;${px(-1, 0)};0 0" keyTimes="0;.18;.26;.34;.42;.5;.58;.66;.74" ${once}/>`
+      scratchArm = `<g opacity="0"><animate attributeName="opacity" calcMode="discrete" values="0;1;0" keyTimes="0;.08;.78" ${once}/>${rub}${draw(reachUp)}</g>`
+    }
+  }
+  if (!scratching && loop && toolOut !== undefined && toolOut < TOOL_OUT_S && TAKES_OUT.includes(pose)) {
+    const once = `begin="-${toolOut.toFixed(2)}s" dur="${TOOL_OUT_S}s" fill="freeze"`
     // The claw goes in under the lid, into the hollow, and pulls the tool out: the arm, claw and tool move as one,
     // drawn over the insides and under the lid. The laptop pops out of the cap and drops into the waiting claws.
     // The laptop starts inside the cap's open side, half under the lid, and comes down and across into the claws.
@@ -1260,13 +1279,15 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   const tool = `${reach}<g>${fetch}${lens}</g>${held}<g>${fetch}${screen}${cog}</g>`
   // Writing: the scroll comes out (above); the quill is in the claw already.
   const inHand = pose === 'changes' ? `${arms}${tool}` : `${arms}<g>${pull}${tool}</g>`
-  return `<g>${xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${inHand}${sideHeld}${lid}</g>${around}</g>`
+  return `<g>${xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g>`
 }
 let lensCount = 0
 /** One round of watering, in seconds: the can tips, the drops fall, the little mushroom comes up. */
 const WATER_S = 2.4
 /** How long getting a tool out from under the cap takes, in seconds. */
 export const TOOL_OUT_S = 0.9
+/** How long a scratch under the cap takes, in seconds. */
+export const SCRATCH_S = 2.6
 
 /** Where the big crab's eyes look, by the direction of what it looks at: east first, then a step at a time clockwise. */
 export const GAZES = ['right', 'downRight', 'down', 'downLeft', 'left', 'upLeft', 'up', 'upRight'] as const satisfies readonly FaceName[]
@@ -1321,9 +1342,9 @@ export function bigCrabLooks(x: number, y: number, u: number, pose: Pose, landed
  * The big crab through a walk still to come: a crab for each landing, shown from it on, so the
  * splotches come one by one with no new drawing. `timeline[0]` is now, at `t` 0 (milliseconds).
  */
-export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timeline: { t: number; landed: string[] }[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName, toolOut?: number): string {
+export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timeline: { t: number; landed: string[] }[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName, toolOut?: number, scratch?: number): string {
   const steps = loop ? timeline : timeline.slice(0, 1)
-  const one = (landed: string[]) => bigCrab(x, y, u, pose, landed, loop, motion, gaze, toolOut)
+  const one = (landed: string[]) => bigCrab(x, y, u, pose, landed, loop, motion, gaze, toolOut, scratch)
   if (steps.length === 1) return one(steps[0]!.landed)
   const total = steps[steps.length - 1]!.t
   const at = (t: number) => (t / total).toFixed(4)

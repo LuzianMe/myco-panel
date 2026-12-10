@@ -267,6 +267,7 @@ export function drawBuddy(
   isStill = false,
   motion: Motion = 'calm',
   toolOut?: number,
+  scratch?: number,
 ): Sheet | undefined {
   // Whole pane pixels to a crab pixel, so the edges stay crisp; never so big that it crowds the list.
   const u = Math.min(10, Math.floor(Math.min((room - 8) / (BIG.rows + 2), (width - 8) / (BIG.cols + 6))))
@@ -278,9 +279,9 @@ export function drawBuddy(
   // Landings still to come paint in one by one as the crab on the map walks. Still: the crab as it is now;
   // the panel redraws later.
   const steps = isStill ? timeline.slice(0, 1) : timeline
-  const source = svg(width, height, bigCrabWalk(x, u + 2, u, pose, steps, loop, motion, undefined, toolOut))
+  const source = svg(width, height, bigCrabWalk(x, u + 2, u, pose, steps, loop, motion, undefined, toolOut, scratch))
   // Too long for one drawing: now and the end alone.
-  if (source.length > LIMIT && steps.length > 2) return drawBuddy(pose, [steps[0]!, steps[steps.length - 1]!], width, room, isStill, motion, toolOut)
+  if (source.length > LIMIT && steps.length > 2) return drawBuddy(pose, [steps[0]!, steps[steps.length - 1]!], width, room, isStill, motion, toolOut, scratch)
   return { height, source }
 }
 

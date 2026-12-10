@@ -148,6 +148,11 @@ test('the pane shows used notes and what needs attention', async ($, on) => {
     await ui.press({ key: 'fix' })
     expect(filled.at(-1)).toContain('wait for my yes')
     await ui.press({ key: 'changes' })
+    // Three clicks on the funguy under the tabs, and it scratches its brain under the cap.
+    if (surface === 'desktop') {
+      for (let k = 0; k < 3; k++) await ui.press({ key: 'funguy' })
+      expect(await ui.find({ type: 'Svg', source: /keyTimes="0;\.08;\.78"/ } as never)).toBeDefined()
+    }
     await ui.press({ key: 'links' })
     expect(await ui.find({ type: 'Link' })).toBeDefined()
     // A drawing surface shows each chore as a picture card: the funguy and the chore's name.
@@ -157,6 +162,8 @@ test('the pane shows used notes and what needs attention', async ($, on) => {
       expect(filled.at(-1)).toContain('/home/u/lab')
     }
     await ui.press({ key: 'map' })
+    // The map's funguy takes the clicks too.
+    if (surface === 'desktop') expect(await ui.find({ type: 'Button', key: 'funguy-map' } as never)).toBeDefined()
     // The terminal's map lists the notes of the turn under it.
     if (surface === 'terminal') expect(await ui.find({ type: 'Text', text: /network/ })).toBeDefined()
     await ui.unmount()
