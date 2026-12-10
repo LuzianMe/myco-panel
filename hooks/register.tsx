@@ -1349,10 +1349,10 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column">
         <Box gap={1} marginBottom={1} flexWrap="wrap">
           {tab('map', tabNames.map)}
-          {tab('used', tabNames.used)}
-          {tab('look', tabNames.look)}
-          {tab('changes', tabNames.changes)}
           {tab('links', tabNames.links)}
+          {tab('look', tabNames.look)}
+          {tab('used', tabNames.used)}
+          {tab('changes', tabNames.changes)}
           <Button key="refresh" plain dimColor label="↻" onPress={async () => (await back($), refresh($))} />
         </Box>
         {status?.problem ? <Text color="warning">{status.problem}</Text> : null}

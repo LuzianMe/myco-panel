@@ -892,9 +892,16 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     [...row].forEach((ch, i) => {
       if (ch === '.') return
       if (HELD.includes(ch)) {
-        put(side[j]![i] === 's' ? parts.side : parts.held, i, j, ch)
+        const to = side[j]![i] === 's' ? parts.side : parts.held
+        // A glint moves with what is held but is light on it, not a thing of its own: no dark outline around it.
+        if (ch === 'h') set(to.bits, i + 1, j + 1, code(ch))
+        else put(to, i, j, ch)
         const below = under[j]![i]!
-        if (below !== '.') put(parts.body, i, j, below)
+        // What is under it, kept for when it moves away; under a glint, without an outline either.
+        if (below !== '.') {
+          if (ch === 'h') set(parts.body.bits, i + 1, j + 1, code(below))
+          else put(parts.body, i, j, below)
+        }
       } else if (HOLDS_UP.includes(pose) && 'br'.includes(ch) && isReach(j, i)) put(j <= 11 ? parts.grip : parts.reach, i, j, ch)
       else if (ch === 'A') put(parts.armL, i, j, ch)
       else if (ch === 'R') put(parts.armR, i, j, ch)
@@ -922,6 +929,8 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   for (const key of parts.reach.bits.keys()) parts.grip.ground.delete(key)
   for (const one of [parts.legsA, parts.legsB, parts.armL, parts.armR]) for (const key of one.bits.keys()) parts.body.ground.delete(key)
   const draw = (one: Part) => (one.bits.size ? paint(new Map([...one.ground, ...one.bits]), palette, x - u, y - u, u) : '')
+  // Without its dark edge: a tool on its way out crosses the body, and an edge there draws a ring over the face.
+  const bare = (one: Part) => (one.bits.size ? paint(new Map(one.bits), palette, x - u, y - u, u) : '')
   const script = SCRIPTS[motion]
   const ease = '.45 0 .55 1'
 
@@ -994,7 +1003,7 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
           : motion === 'shell'
             ? move('rotate', `0 ${at(26.5, 10.5)};-14 ${at(26.5, 10.5)};0 ${at(26.5, 10.5)};10 ${at(26.5, 10.5)};0 ${at(26.5, 10.5)}`, 1)
             : motion === 'water'
-              ? (watered !== undefined ? `<animateTransform attributeName="transform" type="rotate" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines="${ease};${ease};${ease};${ease}" values="${[0, 0, 22, 22, 0].map(a => `${a} ${at(25, 12)}`).join(';')}" ${once(WATER_S)}/>` : '')
+              ? (watered !== undefined && -watered < WATER_S ? `<animateTransform attributeName="transform" type="rotate" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines="${ease};${ease};${ease};${ease}" values="${[0, 0, 22, 22, 0].map(a => `${a} ${at(25, 12)}`).join(';')}" ${once(WATER_S)}/>` : '')
               : motion === 'typing' || motion === 'gear'
                 ? ''
             : sway(u * 0.3, 2.8, 2.2)
@@ -1032,7 +1041,11 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     // then a little mushroom comes up, stem first, then its red cap. It stays: now and then it bobs, a double hop,
     // and its roots creep on outward, slowly. Still, or with no start time: the mushroom grown.
     const T = WATER_S
-    const growing = watered !== undefined
+    // How far into the watering this drawing starts. A redraw (a resize, say) picks the story up where it was; a
+    // step already over is drawn as it ended, since an animation that finished before the drawing existed is
+    // dropped by the browser, not held at its end, and the mushroom vanished.
+    const since = watered !== undefined ? -watered : Infinity
+    const growing = watered !== undefined && since < T
     const cell = (col: number, row: number, color: string, show = '', extra = '') =>
       `<rect x="${r1(x + col * u)}" y="${r1(y + row * u)}" width="${r1(u)}" height="${r1(u)}" fill="${color}" opacity="${growing && show ? 0 : 1}">` +
       `${growing && show ? `<animate attributeName="opacity" calcMode="discrete" ${show}/>` : ''}${extra}</rect>`
@@ -1049,12 +1062,16 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     const [ROOT, TIP, STEM, CAP, SPOT, GILL] = ['#f3e3d3', '#b9a597', '#f8dccb', '#e0503f', '#fff1e6', '#7a2e24']
     // Roots creeping on after it has grown: a pixel every second or so, out along the ground both ways.
     const creep = ([[21, 22, TIP], [22, 22, ROOT], [20, 21, TIP], [21, 21, TIP], [19, 22, TIP], [20, 22, ROOT], [18, 21, TIP]] as [number, number, string][])
-      .map(([col, row, color], k) => cell(col, row, color, `values="0;1" keyTimes="0;1" ${once(1.2, T + 1.2 * k)}`))
+      .map(([col, row, color], k) =>
+        watered !== undefined && since < T + 1.2 * k + 1.2
+          ? `<rect x="${r1(x + col * u)}" y="${r1(y + row * u)}" width="${r1(u)}" height="${r1(u)}" fill="${color}" opacity="0"><animate attributeName="opacity" calcMode="discrete" values="0;1" keyTimes="0;1" ${once(1.2, T + 1.2 * k)}/></rect>`
+          : `<rect x="${r1(x + col * u)}" y="${r1(y + row * u)}" width="${r1(u)}" height="${r1(u)}" fill="${color}"/>`,
+      )
       .join('')
     // The cap and gills hop a pixel, twice, every few seconds; a stem pixel under the cap shows while it is up.
     const bob = loop
       ? `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;0 ${r1(-u)};0 0;0 ${r1(-u)};0 0" keyTimes="0;.06;.12;.18;.24" ` +
-        (growing ? `begin="${((watered ?? 0) + T).toFixed(2)}s" dur="3.2s" repeatCount="indefinite"` : loop(3.2)) +
+        (watered !== undefined ? `begin="${((watered ?? 0) + T).toFixed(2)}s" dur="3.2s" repeatCount="indefinite"` : loop(3.2)) +
         '/>'
       : ''
     const sprout =
@@ -1068,7 +1085,7 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       grow([[26, 19, CAP], [27, 19, CAP], [28, 19, CAP], [29, 19, CAP], [30, 19, CAP]], 0.74) +
       grow([[27, 17, CAP], [28, 17, SPOT], [29, 17, CAP], [26, 18, SPOT], [27, 18, CAP], [28, 18, CAP], [29, 18, CAP], [30, 18, SPOT]], 0.8) +
       `</g>` +
-      (growing ? creep : '')
+      (watered !== undefined ? creep : '')
     around += drops + sprout
   }
   if (motion === 'ready') {
@@ -1278,14 +1295,14 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   const still = (art: string) => (settled ? `<g>${swap('1', '0')}${art}</g>` : '')
   const moving = (art: string) => (settled ? `<g opacity="0">${swap('0', '1')}${art}</g>` : art)
   const held = parts.held.bits.size
-    ? `<g>${fetch}${still(draw(parts.held) + tint)}${moving(`<g>${heldMove}${draw(parts.held)}${tint}${page}</g>`)}</g>`
+    ? `<g>${fetch}${still(bare(parts.held) + tint)}${moving(`<g>${heldMove}${draw(parts.held)}${tint}${page}</g>`)}</g>`
     : ''
   const sideArt = `<g>${sideMove}${draw(parts.side)}${writing}</g>`
   // The scroll, when it is what comes out of the cap: still till it is in place, as a tool is.
   const sideHeld = !parts.side.bits.size
     ? ''
     : pose === 'changes' && settled
-      ? `<g>${pull}<g>${fetch}${still(draw(parts.side))}${moving(sideArt)}</g></g>`
+      ? `<g>${pull}<g>${fetch}${still(bare(parts.side))}${moving(sideArt)}</g></g>`
       : sideArt
   const reach = draw(parts.grip) + draw(parts.reach)
   if (motion === 'shell' && pose === 'links' && loop) {
@@ -1295,7 +1312,7 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     for (const row of [12, 13, 14]) put(tuck, 21, row, 'b')
     for (const key of parts.body.bits.keys()) tuck.ground.delete(key)
     const crank = steps([[px(0, 0), 0.25], [px(1, 0), 0.25], [px(1, 1), 0.25], [px(0, 1), 0.25]])
-    return `<g>${xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${arms}${lens}${sideHeld}<g>${pull}${still(reach + `<g>${fetch}${draw(parts.held)}</g>`)}${moving(`<g>${crank}${draw(tuck)}${reach}${held}</g>`)}</g>${lid}</g>${around}</g>`
+    return `<g>${xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${arms}${lens}${sideHeld}<g>${pull}${still(reach + `<g>${fetch}${bare(parts.held)}</g>`)}${moving(`<g>${crank}${draw(tuck)}${reach}${held}</g>`)}</g>${lid}</g>${around}</g>`
   }
   // The legs stay on the ground; the body, with its arms and what it holds, steps above them.
   const tool = `${reach}<g>${fetch}${lens}</g>${held}<g>${fetch}${screen}${cog}</g>`
