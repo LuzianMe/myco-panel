@@ -800,29 +800,30 @@ function recent(graph: Graph, scene: Scene, box: Box, count: number): string {
 
 type Count = [value: string, name: string, color: string]
 
-function countsOf(scene: Scene): Count[] {
+function countsOf(scene: Scene, withNotes = false, isTight = false): Count[] {
   const edited = scene.used.filter(one => one.use === 'edited').length
   return [
+    ...(withNotes ? [[scene.notes === undefined ? '…' : String(scene.notes), 'notes', INK] as Count] : []),
     [String(scene.used.length), 'used', INK],
     [String(edited), 'edited', edited ? '#ffb454' : INK],
-    [scene.toLookAt === undefined ? '…' : String(scene.toLookAt), 'to look at', scene.toLookAt ? '#ffb454' : '#a6ec6c'],
+    [scene.toLookAt === undefined ? '…' : String(scene.toLookAt), isTight ? 'to look' : 'to look at', scene.toLookAt ? '#ffb454' : '#a6ec6c'],
   ]
 }
 
 /** The three counts on one line, ending at about `x`: set from its left, since not every renderer ends a line of tspans at its anchor. */
-function totals(scene: Scene, x: number, y: number): string {
-  const spans = countsOf(scene)
+function totals(scene: Scene, x: number, y: number, withNotes = false, isTight = false): string {
+  const spans = countsOf(scene, withNotes, isTight)
     .map(
       ([value, name, color], k) =>
-        `<tspan${k ? ' dx="12"' : ''} font-size="13.5" font-weight="700" fill="${color}">${esc(value)}</tspan><tspan dx="3" font-size="11" fill="${SOFT}">${name}</tspan>`,
+        `<tspan${k ? ` dx="${isTight ? 7 : 12}"` : ''} font-size="13.5" font-weight="700" fill="${color}">${esc(value)}</tspan><tspan dx="3" font-size="11" fill="${SOFT}">${name}</tspan>`,
     )
     .join('')
-  return `<text x="${n(x - totalsWidth(scene))}" y="${n(y)}">${spans}</text>`
+  return `<text x="${n(x - totalsWidth(scene, withNotes, isTight))}" y="${n(y)}">${spans}</text>`
 }
 
 /** About how wide the counts are: digits at 13.5, names at 11. */
-const totalsWidth = (scene: Scene): number =>
-  countsOf(scene).reduce((sum, [value, name]) => sum + value.length * 8.5 + 3 + name.length * 6.1, 24)
+const totalsWidth = (scene: Scene, withNotes = false, isTight = false): number =>
+  countsOf(scene, withNotes, isTight).reduce((sum, [value, name], k) => sum + value.length * 9 + 3 + name.length * 6.7 + (k ? (isTight ? 7 : 12) : 0), 0)
 
 /** Pane pixels per drawing unit: the same at every pane size, so text and cards never grow with it. */
 export const ZOOM = 1.1
@@ -1020,9 +1021,21 @@ export function arrange(width: number, height: number): Arrangement {
 }
 
 /** The notes cell: its heading and the counts, what is used now and why, and the notes used before it. */
+/** Whether the notes section's top line takes the note count too, and then the NOTES heading, in `w` units. */
+function notesFit(scene: Scene, w: number): { withNotes: boolean; isTight: boolean; named: boolean } {
+  const isTight = totalsWidth(scene, true) > w - 4
+  const withNotes = totalsWidth(scene, true, isTight) <= w - 4
+  return { withNotes, isTight: withNotes && isTight, named: spellWidth('NOTES', 1.2) + 14 + totalsWidth(scene, withNotes, withNotes && isTight) <= w }
+}
+
 function notesCell(graph: Graph, scene: Scene, box: Box): string {
-  const named = spellWidth('NOTES', 1.2) + 14 + totalsWidth(scene) <= box.w
-  let out = (named ? heading(box.x + 2, box.y + 12, 'NOTES', 1.2, LIGHT) : '') + totals(scene, box.x + box.w - 2, box.y + 12)
+  // The counts, the repository's note count first; then the NOTES heading where there is room left for it.
+  const { withNotes, isTight, named } = notesFit(scene, box.w)
+  // Without the heading the counts start at the left, so a font wider than reckoned runs into room, not off the edge.
+  const counts = named
+    ? totals(scene, box.x + box.w - 2, box.y + 12, withNotes, isTight)
+    : totals(scene, box.x + 2 + totalsWidth(scene, withNotes, isTight), box.y + 12, withNotes, isTight)
+  let out = (named ? heading(box.x + 2, box.y + 12, 'NOTES', 1.2, LIGHT) : '') + counts
   const top = box.y + HEAD
   if (box.h < HEAD + 70) {
     // Room for one line only: what is used now.
@@ -1086,14 +1099,6 @@ function drawAt(graph: Graph, scene: Scene, coarse: number): string {
   const H = Math.round(scene.height / ZOOM)
   // Wider markup than the pane, so the surface scales it down to the pane's width.
   let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.width * 3}" height="${scene.height * 3}" viewBox="0 0 ${W} ${H}" font-family="ui-sans-serif, system-ui, sans-serif">`
-  const count = scene.notes === undefined ? 'checking…' : `${scene.notes} notes`
-  // The name in pixel letters, shorter when the pane is narrow.
-  const name = cut(scene.title, Math.max(6, Math.floor(W / 30)))
-  const titled = canSpell(name)
-    ? spell(2, 17, name, 1.8, CREAM) +
-      (tip(scene.title, name) ? `<rect x="2" y="4" width="${n(spellWidth(name, 1.8))}" height="14" fill="none" data-tip="">${tip(scene.title, name)}</rect>` : '')
-    : words(2, 16, name, 15, INK, 'font-weight="700"', scene.title)
-  out += titled
   // Under the title: each reading as its metric in the headings' pixel letters, the value bold, the detail grey;
   // amber where near full. A second line where one is too narrow.
   const parts = scene.usage ?? []
@@ -1126,11 +1131,23 @@ function drawAt(graph: Graph, scene: Scene, coarse: number): string {
   const top = 24 + lines.length * 15
   const { cells } = arrange(W, H - top)
   const at = (box: Box): Box => ({ ...box, y: box.y + top })
-  // Whether the notes are saved stands in the changes cell; without one, beside the count when there is room.
+  const count = scene.notes === undefined ? 'checking…' : `${scene.notes} notes`
+  // The note count goes with the other counts in the notes section where it fits there; else it stays up here.
+  const countsBelow = cells.notes !== undefined && notesFit(scene, cells.notes.w).withNotes
   const saved = scene.fresh && !cells.changes && W >= 340
     ? ` · <tspan fill="${scene.fresh.isStale ? '#ffb454' : '#a6ec6c'}"${scene.fresh.isStale ? ' font-weight="700"' : ''}>${esc(scene.fresh.text)}</tspan>`
     : ''
-  out += `<text x="${W - 2}" y="16" font-size="11" fill="${SOFT}" text-anchor="end">${esc(count)}${saved}</text>`
+  // The name in pixel letters, cut only where it would run into what is at the right.
+  const countPx = ((countsBelow ? 0 : count.length) + (saved ? scene.fresh!.text.length + 3 : 0)) * 6.2
+  const room = W - 4 - countPx - 10
+  const name = cut(scene.title, Math.max(6, canSpell(scene.title) ? Math.floor((room + 1.8) / (6 * 1.8)) : Math.floor(room / 9)))
+  out += canSpell(name)
+    ? spell(2, 17, name, 1.8, CREAM) +
+      (tip(scene.title, name) ? `<rect x="2" y="4" width="${n(spellWidth(name, 1.8))}" height="14" fill="none" data-tip="">${tip(scene.title, name)}</rect>` : '')
+    : words(2, 16, name, 15, INK, 'font-weight="700"', scene.title)
+  // Whether the notes are saved stands in the changes cell; without one, beside the count when there is room.
+  const counted = countsBelow ? saved.replace(/^ · /, '') : `${esc(count)}${saved}`
+  if (counted) out += `<text x="${W - 2}" y="16" font-size="11" fill="${SOFT}" text-anchor="end">${counted}</text>`
   out += colony(graph, scene, at(cells.graph!), coarse)
   if (cells.crab) out += idleCrab(graph, scene, at(cells.crab), 'middle')
   if (cells.notes) out += notesCell(graph, scene, at(cells.notes))

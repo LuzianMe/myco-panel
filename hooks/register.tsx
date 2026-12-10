@@ -678,6 +678,7 @@ export const register: Register = (on, options) => {
   })
   on('ui.message', async ($, e) => {
     if (e.element === 'focus' && e.data === 'back') await back($)
+    if ((e.element === 'funguy-map' || e.element === 'funguy') && e.data === 'poke') await pokeFunguy($)
     return {}
   })
 
@@ -949,12 +950,10 @@ export const register: Register = (on, options) => {
             <Box
               key="funguy-spot"
               position="absolute"
-              top={Math.floor(mapCrab.top / ROW_PX)}
-              left={Math.floor(mapCrab.left / COLUMN_PX)}
+              top={Math.round(mapCrab.top / ROW_PX)}
+              left={Math.round(mapCrab.left / COLUMN_PX)}
             >
-              <Button key="funguy-map" plain label={palName} onPress={() => pokeFunguy($)}>
-                <Svg width={mapCrab.width} height={mapCrab.height} source={`<svg xmlns="http://www.w3.org/2000/svg" width="${mapCrab.width}" height="${mapCrab.height}"/>`} alt="" />
-              </Button>
+              {Client ? <Client key="funguy-map" module="./poke.tsx" width={Math.round(mapCrab.width / COLUMN_PX)} height={Math.round(mapCrab.height / ROW_PX)} /> : null}
             </Box>
           ) : null}
           {/* While the crab waits: a cell that hears the window coming back into focus. */}
@@ -1324,11 +1323,17 @@ export const register: Register = (on, options) => {
       // A scratch under the cap is done in the plain pose, its right claw free.
       const scratch = scratchAt(await read($, scratchAtom), now, isRunning)
       const sheet = drawBuddy(scratch !== undefined ? 'idle' : pose, timeline, Math.min(width, 720), Math.min(360, rows * ROW_PX - taken), isStill, isRunning ? activity : 'calm', isRunning ? toolOutAt(activity, now) : undefined, scratch)
+      const Client = e.surface === 'desktop' ? $.ui.resolve(e).Client : undefined
       if (sheet)
         buddy = (
-          <Button key="funguy" plain label={palName} onPress={() => pokeFunguy($)}>
+          <Box position="relative">
             <Svg width={Math.min(width, 720)} height={sheet.height} source={sheet.source} alt="" />
-          </Button>
+            {Client ? (
+              <Box position="absolute" top={0} left={0} width="100%" height="100%">
+                <Client key="funguy" module="./poke.tsx" width="100%" height="100%" />
+              </Box>
+            ) : null}
+          </Box>
         )
     }
     const show = (next: 'map' | 'used' | 'look' | 'changes' | 'links') => async () => {

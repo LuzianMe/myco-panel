@@ -720,7 +720,7 @@ const HOLDS_UP: Pose[] = ['links', 'gear']
 /** The poses that get what they hold out from under the cap when they start. */
 const TAKES_OUT: Pose[] = ['links', 'water', 'laptop', 'gear', 'used', 'look', 'changes']
 /** What the crab holds: drawn apart from it, moving on its own. */
-const HELD = 'pitmqe'
+const HELD = 'pitmqeh'
 
 /** A cell of the wrench arm: below the cap and right of the body, or right of the cap. */
 const isReach = (row: number, col: number) => (row >= 10 && row <= 11 && col >= 24) || (row >= 12 && col >= 22 && row <= 15)
@@ -1126,6 +1126,28 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
           `</rect>`,
       ).join('')
     screen = glow(15, 11, 19, 0.5) + glow(14, 12, 18, 0.25)
+    // A thin index finger (half a pixel wide, the owner's choice for this one) out of the bottom of each claw, on its
+    // keyboard side, typing one finger a hand: it slides out, reaches down to tap, slides back in and is gone; one
+    // hand and then the other, slowly. Outlined dark like the body. With nothing moving, neither shows.
+    const finger = (col: number, color: string, start: number) => {
+      const left = x + col * u + u / 4
+      const piece = (rows: number) =>
+        `<rect x="${r1(left - u / 4)}" y="${r1(y + 19 * u)}" width="${r1(u)}" height="${r1(rows * u + u / 2)}" fill="${GROUND}"/>` +
+        `<rect x="${r1(left)}" y="${r1(y + 19 * u)}" width="${r1(u / 2)}" height="${r1(rows * u)}" fill="${color}"/>`
+      // A little nub: out half a pixel, a whole one at the tap, back to half, then gone, over a fifth of the 2.6 s.
+      const t = (k: number) => (start + k).toFixed(2)
+      const show = (from: number, to: number) => {
+        const times = ['0', t(from), t(to)].filter((one, k, all) => all.indexOf(one) === k)
+        const values = times.length === 3 ? 'hidden;visible;hidden' : 'visible;hidden'
+        return `<animate attributeName="visibility" calcMode="discrete" values="${values}" keyTimes="${times.join(';')}" ${loop!(2.6)}/>`
+      }
+      return (
+        `<g visibility="hidden">${piece(0.5)}${show(0, 0.06)}</g>` +
+        `<g visibility="hidden">${piece(1)}${show(0.06, 0.16)}</g>` +
+        `<g visibility="hidden">${piece(0.5)}${show(0.16, 0.22)}</g>`
+      )
+    }
+    if (loop) screen += finger(8, p.armL, 0.08) + finger(22, p.armR, 0.58)
   }
   // The gear: its teeth square on and turned an eighth, in turn, so it spins in whole pixels.
   let cog = ''
