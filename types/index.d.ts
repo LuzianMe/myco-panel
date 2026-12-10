@@ -27,6 +27,10 @@ declare module 'claude-code' {
       mapUrl: Shaped<string>
       mapAsked: Shaped<boolean>
       isEditingMap: Shaped<boolean>
+      isNamingPal: Shaped<boolean>
+      palName: Shaped<string>
+      palPronoun: Shaped<string>
+      usageTick: Shaped<number>
       setupError: Shaped<string>
       /** Notes the crab was sent to, oldest first, and when each was used. */
       crab: Shaped<{ to: string; at: number }[]>

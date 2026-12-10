@@ -1,12 +1,12 @@
 // Pure: the "Used" and "To look at" pages as drawn tables. One SVG unit is one pane pixel.
 import { INK, LIMIT, SOFT, cut, esc, heading, n, tip, words } from './graph'
 import { COLORS, type Row } from './notes'
-import { BIG, LIGHT, bigCrab, bigCrabWalk, card, type Clock, type Motion, cluster, idle, rooted, sponge, spellWidth, steps, type Pose } from './pixel'
+import { BIG, DEEP, LIGHT, bigCrab, spell, bigCrabWalk, card, type Clock, type Motion, cluster, idle, rooted, sponge, spellWidth, steps, type Pose } from './pixel'
 
 export type Entry = { name: string; color: string; pill: string; isEdited: boolean; ask: string; why: string; rel?: string }
 /** `spots`: where a note's name goes, in pane pixels from the drawing's top left, for the panel to lay a real link on. */
 export type Spot = { index: number; top: number; left: number; width: number; name: string }
-export type Sheet = { source: string; height: number; spots?: Spot[] }
+export type Sheet = { source: string; height: number; width?: number; spots?: Spot[] }
 
 // The pane sets text in 20 by 8 pixel cells: a name that becomes a link sits on a whole row and column,
 // so the link the panel lays over the drawing lands where the name is drawn.
@@ -46,6 +46,32 @@ const sheet = (width: number, height: number, body: string, isStill: boolean, sp
 
 /** A heading in pixel letters over a group of the app's own controls. */
 export const drawHeading = (text: string, width: number): Sheet => ({ height: 14, source: svg(width, 14, heading(1, 11, text, 1.3, LIGHT)) })
+
+/** Your Myco-Pal's name in the panel's pixel letters, light coral on a deep coral shadow one pixel below: big on one
+ * line where it fits `width`, else word by word over more lines, smaller. */
+export function drawPalName(name: string, width: number): Sheet & { width: number } {
+  const words = name.trim().split(/\s+/)
+  let u = spellWidth(name, 3) <= width ? 3 : 2
+  const fit = (size: number): string[] => {
+    const lines: string[] = []
+    for (const word of words) {
+      const last = lines[lines.length - 1]
+      if (last !== undefined && spellWidth(`${last} ${word}`, size) <= width) lines[lines.length - 1] = `${last} ${word}`
+      else lines.push(word)
+    }
+    return lines
+  }
+  let lines = fit(u)
+  if (lines.some(line => spellWidth(line, u) > width)) {
+    u = 1
+    lines = fit(u)
+  }
+  const w = Math.min(width, Math.max(...lines.map(line => spellWidth(line, u))))
+  const lineH = 10 * u
+  const height = lines.length * lineH - 2 * u
+  const art = lines.map((line, k) => spell(0, k * lineH + 8 * u, line, u, DEEP) + spell(0, k * lineH + 7 * u, line, u, LIGHT)).join('')
+  return { width: w, height, source: svg(w, height, art) }
+}
 
 /** A short run of sponge with a mushroom on it, to go above and below the app's own controls. */
 export function drawStrip(width: number): Sheet {

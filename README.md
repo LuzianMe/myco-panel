@@ -6,7 +6,7 @@ alive.*
 A [Claude Code](https://claude.com/claude-code) mod for [Myco Notes](https://github.com/LuzianMe/myco-notes)
 repositories. It is a separate add-on: Myco Notes stays agent-neutral and does not depend on it.
 
-![One turn beside the panel: while the person types, the funguy watches the caret; while Claude reads, searches, runs a command and edits, the small crab walks to each note on the map, the notes section and the Used count follow and the funguy takes each pose; the commit appears under Changes, and when the turn ends the funguy waves: your turn](assets/demo.gif)
+![One turn beside the panel: while the person types, your Myco-Pal watches the caret; while Claude reads, searches, runs a command and edits, the small crab walks to each note on the map, the notes section and the Used count follow and your Myco-Pal takes each pose; the commit appears under Changes, and when the turn ends your Myco-Pal waves: your turn](assets/demo.gif)
 
 *A made-up chat with the bakery's notes; each panel picture is the panel's own drawing at that moment ([tools/screens](tools/screens/demo.mts) records it again).*
 
@@ -17,13 +17,13 @@ repositories. It is a separate add-on: Myco Notes stays agent-neutral and does n
 ## What it shows
 | Tab | What is there |
 |---|---|
-| **Map** | Four sections. The **map**: one mycelium strand per area of your notes (`area:` in a note's header, else its folder), with the best-linked and used notes on it. **Notes**: the note in use, what you asked and the step behind it, earlier notes fading with age, and the counts. **Changes**: whether the notes are committed and the latest commits. The **funguy**, the big crab. |
+| **Map** | Four sections. The **map**: one mycelium strand per area of your notes (`area:` in a note's header, else its folder), with the best-linked and used notes on it. **Notes**: the note in use, what you asked and the step behind it, earlier notes fading with age, and the counts. **Changes**: whether the notes are committed and the latest commits. Your **Myco-Pal**, the big crab: your co-pal while Claude works. Under the title, your plan's **5H** and **7D** limits (how much is used and when each resets) and whether the prompt **cache** is hot, warm (with the time it stays warm) or cold; amber when a limit is at 80% or the cache has gone cold. |
 | **Used** | The notes this session read, edited or searched, grouped under the request they served. |
 | **To look at** | Uncommitted notes, a missing sync-log line, passed follow-up and review dates, missing references, other lint warnings, unsorted inbox entries. **Fix these…** puts a request in your message box. Nothing is sent until you send it. |
 | **Changes** | The last 40 commits with their age. |
-| **Tools** | Buttons for the upkeep of the notes (update, review, audit, sort inbox, health check, wrap up), each putting a request in your message box for you to send; links to your served notes map, if you give its address. |
+| **Tools** | Your Myco-Pal's name in pixel letters, with **Edit** to rename it and pick how it goes by (she, he, they or it). Buttons for the upkeep of the notes (update, review, audit, sort inbox, health check, wrap up), each putting a request in your message box for you to send; links to your served notes map, if you give its address. |
 
-The layout follows the pane: tall, short, narrow or wide. On the Map tab the map is always at the top left and the funguy at the bottom right; the map stays about square, the funguy too, and the two text sections take whatever shape is left, gaining lines as they grow. Where all four do not fit, the funguy goes first, then the changes. A narrow pane shortens two tab names to **Look** and **Log**.
+The layout follows the pane: tall, short, narrow or wide. On the Map tab the map is always at the top left and your Myco-Pal at the bottom right; the map stays about square, your Myco-Pal too, and the two text sections take whatever shape is left, gaining lines as they grow. Where all four do not fit, your Myco-Pal goes first, then the changes. A narrow pane shortens two tab names to **Look** and **Log**.
 
 ![The map in a wide pane: the map kept square at the left, the notes at the top right, the changes and the big crab under them](assets/wide.png)
 
@@ -35,6 +35,16 @@ works it takes the pose of what Claude is doing on any tab (thinking, reading, s
 when the turn ends it takes that turn's splotches one at a time. On the map it has a section of its own at the
 bottom right. There it idles without a tool, and works with Claude like on the other tabs. Not in a
 terminal.
+
+## Your Myco-Pal
+The big crab is your **Myco-Pal**: my co-pal, the one at work beside you. Name it on the Tools tab or with
+`/myco-panel name`, and Claude's own working line says it: "Clawdyn is reading AGENTS.md…", then "She's searching
+notes…" between, its name again every few steps, by its first name only. Left unnamed, the line stays Claude Code's own.
+Another mod that draws the working line itself (such as a skin) may hide the name; list MyCo-Panel before it in
+`enabledPlugins`.
+
+While Claude runs commands it changes what it is doing every ten seconds or so (the watering can, the laptop, the
+gear and more), each one got out from under its cap. Now and then, at rest, it does something else under there.
 
 ## You need
 - Claude Code 2.1.337 or later (picture buttons, scrolling lists, note links).
@@ -91,6 +101,9 @@ the notes of the turn in order under it. The other tabs show as text. Your termi
 | `/myco-panel` | Opens the panel and checks again. |
 | `/myco-panel FOLDER` | Points it at a notes repository. |
 | `/myco-panel map URL` | Saves where your notes map is served. Without a URL, forgets it. |
+| `/myco-panel name NAME` | Names your Myco-Pal (it's yours: call it what you like); the Tools tab has the same name field. `name` alone says its name; `name -` goes back to Myco-Pal. |
+| `/myco-panel pronoun she` | How Claude's working line calls your named Myco-Pal between its names ("Clawdyn is reading…", then "She's searching…"): she, he, they (the default) or it; also under Edit on the Tools tab. |
+| `/myco-panel demo` | Your Myco-Pal works with a new tool every few seconds, to watch without a turn. Run again to stop. |
 | `/myco-panel size` | Says the pane size last drawn, for bug reports. |
 
 | Option | Default | Does |

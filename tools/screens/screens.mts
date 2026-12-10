@@ -34,6 +34,7 @@ const used = [
 const steps = [...used].reverse().map(one => ({ to: one.path, at: now - 30 * min }))
 const label = (path: string) => path.replace(/\.md$/, '')
 const scene = {
+  usage: [{ label: '5h', value: '23%', detail: '3h 12m', isHigh: false }, { label: '7d', value: '41%', detail: '4d 6h', isHigh: false }, { label: 'cache', value: 'hot', detail: '', isHigh: false }],
   used,
   trail: [...used].reverse().map(one => one.path),
   steps,

@@ -26,9 +26,9 @@ import {
   isAtLeast,
 } from './notes'
 import { cells } from './cells'
-import { mapCrab, SOFT, areasOf, cut, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
-import { SCRATCH_S, type Clock, type Pose } from './pixel'
-import { changePages, drawBuddy, drawIcon, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
+import { mapCrab, SOFT, type UsagePart, areasOf, cut, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
+import { SCRATCH_S, canSpell, type Clock, type Pose } from './pixel'
+import { changePages, drawBuddy, drawPalName, drawIcon, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
 const PANE = 'myco-panel'
 const CONF = '.myco-notes.conf'
@@ -46,6 +46,12 @@ const trailAtom = atom({ plugin: 'myco-panel', key: 'trail' } as const, [] as st
 const askAtom = atom({ plugin: 'myco-panel', key: 'ask' } as const, '', { shape: 'ask-1' })
 const mapAtom = atom({ plugin: 'myco-panel', key: 'mapUrl' } as const, '', { shape: 'map-1' })
 const askedAtom = atom({ plugin: 'myco-panel', key: 'mapAsked' } as const, false, { shape: 'asked-1' })
+// While your Myco-Pal's name is being typed on the Tools tab, and the name itself (so the panel redraws with it).
+const namingAtom = atom({ plugin: 'myco-panel', key: 'isNamingPal' } as const, false, { shape: 'naming-1' })
+const palAtom = atom({ plugin: 'myco-panel', key: 'palName' } as const, '', { shape: 'pal-1' })
+const pronounAtom = atom({ plugin: 'myco-panel', key: 'palPronoun' } as const, '', { shape: 'pronoun-1' })
+// Bumped when Claude Code reports new usage figures, and each minute while the prompt cache cools, to redraw the line.
+const usageTickAtom = atom({ plugin: 'myco-panel', key: 'usageTick' } as const, 0, { shape: 'usage-tick-1' })
 const editingAtom = atom({ plugin: 'myco-panel', key: 'isEditingMap' } as const, false, { shape: 'editing-1' })
 const errorAtom = atom({ plugin: 'myco-panel', key: 'setupError' } as const, '', { shape: 'error-1' })
 const runningAtom = atom({ plugin: 'myco-panel', key: 'isRunning' } as const, false, { shape: 'running-1' })
@@ -57,14 +63,19 @@ const viewAtom = atom({ plugin: 'myco-panel', key: 'view' } as const, 'map' as '
 // Where the crab has been sent, oldest first; it walks them in turn. Only ever added to.
 const crabAtom = atom({ plugin: 'myco-panel', key: 'crab' } as const, [] as Step[], { shape: 'crab-1' })
 const tickAtom = atom({ plugin: 'myco-panel', key: 'crabTick' } as const, 0, { shape: 'tick-1' })
-// When the funguy last scratched under its cap (at random while at rest, or after three clicks on it).
+// When the funguy last scratched under its cap (at random while at rest, or after five quick clicks on it).
+/** What the person calls their Myco-Pal (the crab in the panel); set with /myco-panel name, kept across sessions. */
+const PAL = 'Myco-Pal'
+let palName = PAL
+// What is typed in the name field so far, for its Save button.
+let palDraft = ''
 const scratchAtom = atom({ plugin: 'myco-panel', key: 'scratch' } as const, 0, { shape: 'scratch-1' })
 const settledAtom = atom({ plugin: 'myco-panel', key: 'crabSettled' } as const, 0, { shape: 'settled-1' })
 type Activity = 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'water' | 'typing' | 'gear'
 // Running commands is most of the work, so the funguy has several ways to be at it: a wrench, a watering can, a laptop, a gear.
 // One is picked at random when commands start, never the last one again, and another after a while of steady work.
 const AT_WORK: Activity[] = ['shell', 'water', 'typing', 'gear']
-const AT_WORK_MS = 15_000
+const AT_WORK_MS = 10_000
 let atWork = { tool: 'shell' as Activity, since: 0 }
 const toolFor = (current: Activity, now: number): Activity => {
   if (AT_WORK.includes(current) && now - atWork.since < AT_WORK_MS) return current
@@ -90,11 +101,82 @@ function planScratch($: EngineInterface) {
     planScratch($)
   })
 }
-/** A click on the funguy (on the map or under the tabs): three close together and it scratches its brain. */
+/** How long the prompt cache stays warm after Claude's last reply (a subscription's one hour). */
+const CACHE_WARM_MS = 60 * 60_000
+const LIMIT_NAMES: Record<string, string> = { five_hour: '5h', seven_day: '7d', spend_limit: 'spend' }
+
+/** "2h 10m", "3d 4h", "12m": time until a moment, short. */
+function until(ms: number): string {
+  const minutes = Math.max(0, Math.round(ms / 60_000))
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h ${minutes % 60}m`
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`
+}
+
+/** The plan's limits and the prompt cache, as short parts of one line: the metric's name, its reading, a detail
+ * (time left), and whether it is close to full. */
+function usageParts(limits: readonly { kind: string; percentUsed: number; resetsAt?: string }[], now: number, endedAt: number, isRunning: boolean): UsagePart[] {
+  const parts: UsagePart[] = limits.map(limit => {
+    const resets = limit.resetsAt ? Date.parse(limit.resetsAt) : NaN
+    return {
+      label: LIMIT_NAMES[limit.kind] ?? limit.kind,
+      value: `${Math.round(limit.percentUsed)}%`,
+      detail: Number.isFinite(resets) && resets > now ? until(resets - now) : '',
+      isHigh: limit.percentUsed >= 80,
+    }
+  })
+  if (isRunning) parts.push({ label: 'cache', value: 'hot', detail: '', isHigh: false })
+  else if (endedAt > 0) {
+    const left = endedAt + CACHE_WARM_MS - now
+    parts.push(left > 0 ? { label: 'cache', value: 'warm', detail: until(left), isHigh: false } : { label: 'cache', value: 'cold', detail: '', isHigh: true })
+  }
+  return parts
+}
+
+/** Your Myco-Pal's first name, for Claude's own lines; none while it is plain Myco-Pal. */
+const palFirst = (): string | undefined => (palName === PAL ? undefined : palName.trim().split(/\s+/)[0])
+
+/** How the spinner refers to your Myco-Pal between its names: "she", "he", "they" or "it"; set with /myco-panel pronoun. */
+const PRONOUNS: Record<string, [string, string]> = { she: ['She', "She's"], he: ['He', "He's"], they: ['They', "They're"], it: ['It', "It's"] }
+let palPronoun = 'they'
+// This turn's spinner lines, each kept as first said so a redraw does not flip it, and how many there were.
+let saidThisTurn = new Map<string, string>()
+
+/** The same, with the name read back from storage first if this copy of the plugin has not loaded it yet. */
+let isPalLoaded = false
+async function palFirstOf($: EngineInterface): Promise<string | undefined> {
+  if (!isPalLoaded) {
+    isPalLoaded = true
+    const named = await $.store.get('palName').catch(() => undefined)
+    if (typeof named === 'string' && named && palName === PAL) palName = named
+    const pronoun = await $.store.get('palPronoun').catch(() => undefined)
+    if (typeof pronoun === 'string' && pronoun in PRONOUNS) palPronoun = pronoun
+  }
+  return palFirst()
+}
+
+/** Sets how Claude's working line calls your Myco-Pal between its names, keeps it, and redraws the Tools tab. */
+async function pronounPal($: EngineInterface, given: string) {
+  if (!(given in PRONOUNS)) return
+  palPronoun = given
+  await $.store.set('palPronoun', given).catch(() => undefined)
+  await update($, pronounAtom, () => given)
+}
+
+/** Names the Myco-Pal (empty: plain Myco-Pal again), keeps it, and redraws so the panel shows it. */
+async function namePal($: EngineInterface, given: string) {
+  const name = given.trim().slice(0, 32)
+  palName = name || PAL
+  await $.store.set('palName', name).catch(() => undefined)
+  await update($, palAtom, () => palName)
+}
+
+/** A click on the funguy (on the map or under the tabs): five close together and it scratches its brain. */
 async function pokeFunguy($: EngineInterface) {
   const at = await $.clock.now()
-  clicks = [...clicks.filter(t => at - t < 1500), at]
-  if (clicks.length >= 3) {
+  clicks = [...clicks.filter(t => at - t < 2500), at]
+  if (clicks.length >= 5) {
     clicks = []
     await scratchNow($)
   }
@@ -389,6 +471,24 @@ const ICON_W = 66
 const CARD_PX = 120
 const CARD_GAP_PX = 8
 const CARD_ROW_PX = 54 + 20 + 24 + CARD_GAP_PX
+/**
+ * How the Tools tiles fit with no scrolling: as many columns as the width allows, and more (smaller pictures if need be)
+ * until their rows fit `room` pane pixels. Gives the columns, the picture size and a row's height.
+ */
+function tilesFor(width: number, room: number): { perRow: number; u: number; rowPx: number } {
+  const gridPx = Math.min(width, 720)
+  let best = { perRow: 6, u: 1, rowPx: CARD_ROW_PX - 27 }
+  for (let perRow = cardsPerRow(width); perRow <= 6; perRow++) {
+    const tilePx = (gridPx - CARD_GAP_PX * (perRow - 1)) / perRow
+    const u = tilePx >= ICON_W + 10 ? 2 : 1
+    if (u === 1 && tilePx < ICON_W / 2 + 8) break
+    const rowPx = CARD_ROW_PX - (u === 1 ? 27 : 0)
+    const option = { perRow, u, rowPx }
+    if (Math.ceil(CHORES.length / perRow) * rowPx <= room) return option
+    best = option
+  }
+  return best
+}
 const cardsPerRow = (width: number) => Math.min(6, Math.max(1, Math.floor((width + CARD_GAP_PX) / (CARD_PX + CARD_GAP_PX))))
 
 let hasCards: boolean | undefined
@@ -417,7 +517,7 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: 'myco-panel',
       description: 'Show MyCo-Panel; give a folder to point it at a notes repository',
-      argumentHint: '[folder | map URL | demo | scratch]',
+      argumentHint: '[folder | map URL | demo | name <name> | pronoun she|he|they|it]',
     })
     const kept = await read($, rootAtom)
     const home = await homeOf($)
@@ -428,10 +528,41 @@ export const register: Register = (on, options) => {
       (configured ? await findRoot($, absolute(configured, '/', home)) : undefined) ||
       (typeof remembered === 'string' ? await findRoot($, remembered) : undefined)
     if (root) await adopt($, root)
+    const named = await $.store.get('palName').catch(() => undefined)
+    if (typeof named === 'string' && named) palName = named
     // With no repository yet the pane opens to ask for one, until "Not now".
     const isDismissed = !root && (await $.store.get('setupDismissed').catch(() => undefined)) === true
     if (openAtStart && !isDismissed) void $.ui.open({ id: PANE, title: 'MyCo-Panel' })
     return next(e)
+  })
+
+  // Claude's spinner says who is at work: "Clawdyn is sauteing…", by your Myco-Pal's first name; unnamed, untouched.
+  // On the desktop the row shows the step ("Reading services.md"), carried as the word or as a message.
+  on('ui.render', { component: 'Spinner' }, async ($, e, next) => {
+    const first = await palFirstOf($)
+    if (!first) return next(e)
+    // Its name on the turn's first line and every fourth after; "She's reading…" in between, so it is not name, name, name.
+    const [, isWord] = PRONOUNS[palPronoun] ?? PRONOUNS.they!
+    const say = (text: string) => {
+      const known = saidThisTurn.get(text)
+      if (known !== undefined) return known
+      const step = text.trim()
+      const verb = step.match(/^([A-Za-z]+ing)\b(.*)$/)
+      const isNamed = saidThisTurn.size % 4 === 0
+      const said = verb
+        ? `${isNamed ? `${first} is` : isWord} ${verb[1]!.toLowerCase()}${verb[2]}`
+        : `${first} · ${step}`
+      saidThisTurn.set(text, said)
+      return said
+    }
+    const props = e.props.message !== null ? { ...e.props, message: say(e.props.message) } : { ...e.props, word: say(e.props.word) }
+    return next({ ...e, props })
+  })
+  // And the line that ends a turn: "Clawdyn baked for 3s".
+  on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
+    const first = await palFirstOf($)
+    if (!first) return next(e)
+    return next({ ...e, props: { ...e.props, word: `${first} ${e.props.word.toLowerCase()}` } })
   })
 
   on('command.run', { command: 'myco-panel' }, async ($, e) => {
@@ -439,12 +570,20 @@ export const register: Register = (on, options) => {
     if (wanted === 'size') return { text: `Pane last drawn: ${lastSize}` }
     // A demo of the funguy at work, to watch its tools without a turn: on, it works with a new tool every few
     // seconds, getting each out from under its cap; run again to stop.
-    // The scratch under the cap, now, to watch it without waiting for the random one (Claude at rest, not in the demo).
-    if (wanted === 'scratch') {
-      isDemo = false
-      await update($, runningAtom, () => false)
-      await scratchNow($)
-      return { text: 'MyCo-Panel: the funguy scratches its brain (on any tab but Map, and on the map).' }
+    // Naming your pal: "/myco-panel name Clawdium"; "/myco-panel name" alone says it, "name -" goes back to Myco-Pal.
+    if (wanted === 'name' || wanted.startsWith('name ')) {
+      const given = wanted.slice(4).trim().slice(0, 32)
+      if (!given) return { text: `MyCo-Panel: your Myco-Pal is called ${palName}. Rename it with /myco-panel name <name>.` }
+      await namePal($, given === '-' ? '' : given)
+      return { text: palName === PAL ? 'MyCo-Panel: your pal is plain Myco-Pal again.' : `MyCo-Panel: your Myco-Pal is now called ${palName}.` }
+    }
+    // "/myco-panel pronoun she": how Claude's working line calls your pal between its names.
+    if (wanted === 'pronoun' || wanted.startsWith('pronoun ')) {
+      await palFirstOf($)
+      const given = wanted.slice(7).trim().toLowerCase()
+      if (!(given in PRONOUNS)) return { text: `MyCo-Panel: ${palName} goes by "${palPronoun}". Change it with /myco-panel pronoun she, he, they or it.` }
+      await pronounPal($, given)
+      return { text: `MyCo-Panel: ${palName} goes by "${given}" now.` }
     }
     if (wanted === 'demo') {
       isDemo = !isDemo
@@ -546,6 +685,7 @@ export const register: Register = (on, options) => {
     // A subagent's start is part of the request already running.
     if (!e.agentId) {
       isDemo = false
+      saidThisTurn = new Map()
       await update($, typingAtom, () => -1)
       await update($, readyAtom, () => false)
       await update($, runningAtom, () => true)
@@ -563,12 +703,26 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // New usage figures from Claude Code: redraw the limits line.
+  on('session.measure', async ($, e, next) => {
+    await update($, usageTickAtom, n => n + 1)
+    return next(e)
+  })
   on('turn.complete', async ($, e, next) => {
     // A subagent's turn ends inside the main one.
     if (!('agentId' in e && e.agentId)) {
       // Set first: the redraw that follows draws back what grew.
       const at = await $.clock.now()
       await update($, endedAtom, () => at)
+      // The cache line counts down each minute until it says cold; a newer turn takes over the count.
+      const tick = () => {
+        $.clock.after(60_000, async () => {
+          if ((await read($, endedAtom)) !== at) return
+          await update($, usageTickAtom, n => n + 1)
+          if ((await $.clock.now()) - at < CACHE_WARM_MS + 60_000) tick()
+        })
+      }
+      tick()
       await update($, runningAtom, () => false)
       await update($, readyAtom, () => true)
       await update($, choreAtom, one => ({ ...one, running: '' }))
@@ -717,6 +871,7 @@ export const register: Register = (on, options) => {
     const width = Math.floor(columns * COLUMN_PX - 24)
     // The terminal has no Svg element: it keeps the text alone.
     let colony = null
+    let usageLine: UsagePart[] = []
     if (view === 'map' && e.surface !== 'terminal' && graph && graph.notes.length > 0) {
       const { Svg } = $.ui.resolve(e)
       const Client = e.surface === 'desktop' ? $.ui.resolve(e).Client : undefined
@@ -726,6 +881,9 @@ export const register: Register = (on, options) => {
       // gap, then the refresh button.
       const tabsPx = Object.values(tabNames).reduce((sum, one) => sum + one.length * 8 + 34, 0) + 34
       const wrapped = tabsPx > width + 24 ? 2 : 0
+      await read($, usageTickAtom)
+      const usage = await $.session.usage().catch(() => undefined)
+      usageLine = usageParts(usage?.rateLimits ?? [], now, endedAt, isRunning)
       const height = Math.max(160, (rows - (status?.problem ? 3 : 2) - wrapped) * ROW_PX - 8)
       const steps = await read($, crabAtom)
       await read($, settledAtom)
@@ -741,7 +899,7 @@ export const register: Register = (on, options) => {
       const activity = isRunning ? await read($, activityAtom) : 'thinking'
       const typing = await read($, typingAtom)
       const isReady = await read($, readyAtom)
-      const shape = `${width}x${height} ${isRunning} ${activity}`
+      const shape = `${width}x${height} ${isRunning} ${activity} ${usageLine.map(one => one.value + one.detail).join()}`
       const isWalking = !isStill && rest > now
       const map =
         isWalking && held?.until === rest && held.shape === shape
@@ -754,6 +912,7 @@ export const register: Register = (on, options) => {
             activity,
             toolOut: isRunning ? toolOutAt(activity, now) : undefined,
             scratch: scratchAt(await read($, scratchAtom), now, isRunning),
+            usage: usageLine,
             isStill,
             endedAt: endedAt || undefined,
             width,
@@ -785,7 +944,7 @@ export const register: Register = (on, options) => {
           <Box position="absolute" top={0} left={0}>
             <Svg width={width} height={height} source={layer} alt="" isInteractive />
           </Box>
-          {/* Over the funguy: a click area, three clicks and it scratches its brain. */}
+          {/* Over the funguy: a click area, five quick clicks and it scratches its brain. */}
           {mapCrab ? (
             <Box
               key="funguy-spot"
@@ -793,7 +952,7 @@ export const register: Register = (on, options) => {
               top={Math.floor(mapCrab.top / ROW_PX)}
               left={Math.floor(mapCrab.left / COLUMN_PX)}
             >
-              <Button key="funguy-map" plain label="Funguy" onPress={() => pokeFunguy($)}>
+              <Button key="funguy-map" plain label={palName} onPress={() => pokeFunguy($)}>
                 <Svg width={mapCrab.width} height={mapCrab.height} source={`<svg xmlns="http://www.w3.org/2000/svg" width="${mapCrab.width}" height="${mapCrab.height}"/>`} alt="" />
               </Button>
             </Box>
@@ -1015,11 +1174,18 @@ export const register: Register = (on, options) => {
       upkeep = headed('MAINTENANCE')
       linked = headed('NOTES MAP')
     }
+    // The Tools tab's height besides its tiles, in pane pixels: tabs, strips, your Myco-Pal's name (one or two lines and
+    // its Edit), the headings and the map's lines, which wrap on a narrow pane.
+    const palSheet = view === 'links' && canSpell(palName) ? drawPalName(palName, Math.min(width, 720)) : undefined
+    const isPalStacked = !palSheet || palSheet.width + 7 * COLUMN_PX > Math.min(width, 720)
+    const toolsBody = 2 * 30 + 2 * 14 + ROW_PX + (palSheet?.height ?? ROW_PX) + (isPalStacked ? 30 : 0) + ROW_PX + (mapUrl ? (width < 360 ? 6 : 4) * ROW_PX : 50)
+    const toolsFixed = 40 + (status?.problem ? ROW_PX : 0) + 30 + toolsBody + (working ? ROW_PX + 8 : 0)
+    const tiles = tilesFor(width, rows * ROW_PX - toolsFixed)
     // Tools on a drawing surface: picture cards, the funguy in the pose of each chore, its name and what it does.
     let cards = null
     if (view === 'links' && e.surface !== 'terminal' && isNewEngine) {
       const { Svg } = $.ui.resolve(e)
-      const perRow = cardsPerRow(width)
+      const perRow = tiles.perRow
       // Box widths count cells, not pixels: each tile takes its share of the row as a percentage.
       const share = `${Math.floor(100 / perRow)}%`
       const rowsOf = CHORES.reduce<(typeof CHORES)[number][][]>((all, chore, k) => {
@@ -1037,12 +1203,12 @@ export const register: Register = (on, options) => {
           {rowsOf.map((row, r) => (
             <Box key={`chores-${r}`} flexDirection="row" gap={1}>
               {row.map(chore => {
-                const icon = drawIcon(CHORE_POSE[chore.key] ?? 'idle', 2, iconClock(CHORES.indexOf(chore)))
+                const icon = drawIcon(CHORE_POSE[chore.key] ?? 'idle', tiles.u, iconClock(CHORES.indexOf(chore)))
                 return (
                   <Box key={`tile-${chore.key}`} width={share} flexGrow={1} flexShrink={1} flexDirection="column" alignItems="stretch">
                     <Button key={chore.key} label={chore.label} onPress={() => offerChore(chore)}>
                       <Box flexDirection="column" alignItems="center">
-                        <Svg width={ICON_W} height={icon.height} source={icon.source} alt="" />
+                        <Svg width={(ICON_W / 2) * tiles.u} height={icon.height} source={icon.source} alt="" />
                         <Text bold wrap="truncate-end">{chore.label}</Text>
                       </Box>
                     </Button>
@@ -1051,6 +1217,69 @@ export const register: Register = (on, options) => {
               })}
             </Box>
           ))}
+        </Box>
+      )
+    }
+    // Your Myco-Pal's name above the chores: drawn in the panel's pixel letters, "Edit" opens a field to rename it.
+    let palCard = null
+    if (view === 'links') {
+      const isNaming = await read($, namingAtom)
+      await read($, palAtom)
+      await read($, pronounAtom)
+      await palFirstOf($)
+      let drawn = null
+      if (palSheet && e.surface !== 'terminal' && isNewEngine) {
+        const { Svg } = $.ui.resolve(e)
+        drawn = <Svg width={palSheet.width} height={palSheet.height} source={palSheet.source} alt={palName} />
+      }
+      palCard = (
+        <Box flexDirection="column" marginBottom={1}>
+          <Text dimColor>Your Myco-Pal</Text>
+          {isNaming ? (
+            <Box flexDirection="column" gap={1}>
+              <Box width={Math.floor(Math.min(width, 720) / COLUMN_PX)}>
+                <Input
+                  key="pal-name"
+                  placeholder={PAL}
+                  value={palName === PAL ? '' : palName}
+                  submitLabel="↵"
+                  autoFocus
+                  onInput={value => {
+                    palDraft = value
+                  }}
+                  onSubmit={async value => {
+                    await namePal($, value)
+                    await update($, namingAtom, () => false)
+                  }}
+                />
+              </Box>
+              <Box gap={1} flexWrap="wrap" alignItems="center">
+                <Text dimColor>Goes by</Text>
+                {Object.keys(PRONOUNS).map(one => (
+                  <Button key={`pal-${one}`} plain={one !== palPronoun ? true : undefined} label={one} onPress={() => pronounPal($, one)} />
+                ))}
+              </Box>
+              <Box gap={1}>
+                <Button
+                  key="pal-save"
+                  label="Save"
+                  onPress={async () => {
+                    await namePal($, palDraft)
+                    await update($, namingAtom, () => false)
+                  }}
+                />
+                <Button key="pal-cancel" plain label="Cancel" onPress={() => update($, namingAtom, () => false)} />
+              </Box>
+            </Box>
+          ) : (
+            <Box gap={isPalStacked ? 0 : 2} flexDirection={isPalStacked ? 'column' : 'row'} alignItems={isPalStacked ? 'flex-start' : 'center'}>
+              {drawn ?? <Text bold>{palName}</Text>}
+              <Button key="pal-edit" plain label="Edit" onPress={async () => {
+                palDraft = palName === PAL ? '' : palName
+                await update($, namingAtom, () => true)
+              }} />
+            </Box>
+          )}
         </Box>
       )
     }
@@ -1074,7 +1303,7 @@ export const register: Register = (on, options) => {
       if (view !== 'links' && (pages > 1 || (view === 'look' && toLookAt > 0))) taken += 40
       // Tools: two strips, two headings, a row per upkeep button, and the map's lines.
       if (view === 'links') {
-        taken += 2 * 30 + 2 * ROW_PX + 2 * 14 + (isNewEngine ? Math.ceil(CHORES.length / cardsPerRow(width)) * CARD_ROW_PX : CHORES.length * 30) + (mapUrl ? 120 : 50)
+        taken += toolsBody + (isNewEngine ? Math.ceil(CHORES.length / tiles.perRow) * tiles.rowPx : CHORES.length * 30)
       }
       const steps = await read($, crabAtom)
       await read($, settledAtom)
@@ -1097,7 +1326,7 @@ export const register: Register = (on, options) => {
       const sheet = drawBuddy(scratch !== undefined ? 'idle' : pose, timeline, Math.min(width, 720), Math.min(360, rows * ROW_PX - taken), isStill, isRunning ? activity : 'calm', isRunning ? toolOutAt(activity, now) : undefined, scratch)
       if (sheet)
         buddy = (
-          <Button key="funguy" plain label="Funguy" onPress={() => pokeFunguy($)}>
+          <Button key="funguy" plain label={palName} onPress={() => pokeFunguy($)}>
             <Svg width={Math.min(width, 720)} height={sheet.height} source={sheet.source} alt="" />
           </Button>
         )
@@ -1187,6 +1416,7 @@ export const register: Register = (on, options) => {
         {strip}
         {view === 'links' && (
           <Box flexDirection="column" marginY={1}>
+            {palCard}
             {upkeep ?? <Text bold>Maintenance</Text>}
             {cards ?? (
               CHORES.map(chore => (

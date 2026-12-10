@@ -175,7 +175,12 @@ export function layoutDots(graph: Graph, extra: string[]): Map<number, Dot> {
   return places
 }
 
+/** One reading under the map's title: the metric in pixel letters ("5H"), its value bold, a grey detail after it. */
+export type UsagePart = { label: string; value: string; detail: string; isHigh: boolean }
+
 export type Scene = {
+  /** The plan's limits and the prompt cache, drawn under the title. */
+  usage?: UsagePart[]
   used: Used[]
   /** What Claude is doing while it works, for the big crab's pose; at rest it idles. */
   activity?: Motion
@@ -1089,8 +1094,38 @@ function drawAt(graph: Graph, scene: Scene, coarse: number): string {
       (tip(scene.title, name) ? `<rect x="2" y="4" width="${n(spellWidth(name, 1.8))}" height="14" fill="none" data-tip="">${tip(scene.title, name)}</rect>` : '')
     : words(2, 16, name, 15, INK, 'font-weight="700"', scene.title)
   out += titled
-  const { cells } = arrange(W, H - 24)
-  const at = (box: Box): Box => ({ ...box, y: box.y + 24 })
+  // Under the title: each reading as its metric in the headings' pixel letters, the value bold, the detail grey;
+  // amber where near full. A second line where one is too narrow.
+  const parts = scene.usage ?? []
+  const partWidth = (part: UsagePart): number =>
+    spellWidth(part.label.toUpperCase(), 1.2) + 5 + part.value.length * 8.5 + (part.detail ? 4 + part.detail.length * 6.6 : 0)
+  const lines: UsagePart[][] = []
+  let used = 0
+  for (const part of parts) {
+    const last = lines[lines.length - 1]
+    if (last && used + 14 + partWidth(part) <= W - 4) {
+      last.push(part)
+      used += 14 + partWidth(part)
+    } else {
+      lines.push([part])
+      used = partWidth(part)
+    }
+  }
+  lines.forEach((line, k) => {
+    const y = 34 + k * 15
+    let x = 2
+    for (const part of line) {
+      const label = part.label.toUpperCase()
+      out += heading(x, y, label, 1.2, part.isHigh ? '#ffb454' : LIGHT)
+      x += spellWidth(label, 1.2) + 5
+      const detail = part.detail ? `<tspan dx="4" font-weight="400" font-size="11" fill="${SOFT}">${esc(part.detail)}</tspan>` : ''
+      out += `<text x="${n(x)}" y="${y}" font-size="11.5" font-weight="700" fill="${part.isHigh ? '#ffb454' : INK}">${esc(part.value)}${detail}</text>`
+      x += partWidth(part) - spellWidth(label, 1.2) - 5 + 14
+    }
+  })
+  const top = 24 + lines.length * 15
+  const { cells } = arrange(W, H - top)
+  const at = (box: Box): Box => ({ ...box, y: box.y + top })
   // Whether the notes are saved stands in the changes cell; without one, beside the count when there is room.
   const saved = scene.fresh && !cells.changes && W >= 340
     ? ` · <tspan fill="${scene.fresh.isStale ? '#ffb454' : '#a6ec6c'}"${scene.fresh.isStale ? ' font-weight="700"' : ''}>${esc(scene.fresh.text)}</tspan>`
