@@ -179,6 +179,8 @@ export type Scene = {
   used: Used[]
   /** What Claude is doing while it works, for the big crab's pose; at rest it idles. */
   activity?: Motion
+  /** Seconds since the tool in hand was picked: the cap lifts and it comes out once. */
+  toolOut?: number
   /** Notes touched in the current turn, in the order first touched. */
   trail: string[]
   isRunning: boolean
@@ -344,7 +346,7 @@ function framed(scene: Scene, area: Box, active: Dot | undefined, loop: (seconds
  * crab at rest in the room left beside or below it.
  */
 /** The big crab's pose for what Claude is doing. */
-export const WORKING = { thinking: 'think', reading: 'used', searching: 'look', editing: 'changes', shell: 'links' } as const
+export const WORKING = { thinking: 'think', reading: 'used', searching: 'look', editing: 'changes', shell: 'links', hammer: 'hammer', typing: 'laptop', gear: 'gear' } as const
 
 /** The big crab at rest, in idle, standing on the floor of `area`: at its right, or in the middle. */
 function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middle' = 'right'): string {
@@ -373,7 +375,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   const [ex, ey] = [x + eyes.col * u, y + eyes.row * u]
   // The prompt box is left of the pane and about level with its foot: the caret's start far left, its end near.
   const typed = atRest && scene.typing !== undefined ? toward(-40 - (1 - scene.typing) * 520 - ex, scene.height - 24 - ey) : undefined
-  const crab = bigCrabWalk(x, y, u, pose, timeline, loop, doing ?? (isReady ? 'ready' : 'calm'), typed)
+  const crab = bigCrabWalk(x, y, u, pose, timeline, loop, doing ?? (isReady ? 'ready' : 'calm'), typed, scene.toolOut)
   const scale = `scale(${(1 / k).toFixed(6)})`
   // At rest and not watching the caret, it watches the pointer: the whole crab is drawn in the tooltips' frame then,
   // its looks over it, so its eyes and body keep one clock. Drawn in the image under the frame and looks in the

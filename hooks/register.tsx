@@ -27,7 +27,7 @@ import {
 } from './notes'
 import { cells } from './cells'
 import { SOFT, areasOf, cut, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
-import type { Pose } from './pixel'
+import { TOOL_OUT_S, type Clock, type Pose } from './pixel'
 import { changePages, drawBuddy, drawIcon, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
 const PANE = 'myco-panel'
@@ -58,7 +58,21 @@ const viewAtom = atom({ plugin: 'myco-panel', key: 'view' } as const, 'map' as '
 const crabAtom = atom({ plugin: 'myco-panel', key: 'crab' } as const, [] as Step[], { shape: 'crab-1' })
 const tickAtom = atom({ plugin: 'myco-panel', key: 'crabTick' } as const, 0, { shape: 'tick-1' })
 const settledAtom = atom({ plugin: 'myco-panel', key: 'crabSettled' } as const, 0, { shape: 'settled-1' })
-type Activity = 'thinking' | 'reading' | 'searching' | 'editing' | 'shell'
+type Activity = 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'hammer' | 'typing' | 'gear'
+// Running commands is most of the work, so the funguy has several ways to be at it: a wrench, a hammer, a laptop, a gear.
+// One is picked at random when commands start, never the last one again, and another after a while of steady work.
+const AT_WORK: Activity[] = ['shell', 'hammer', 'typing', 'gear']
+const AT_WORK_MS = 25_000
+let atWork = { tool: 'shell' as Activity, since: 0 }
+const toolFor = (current: Activity, now: number): Activity => {
+  if (AT_WORK.includes(current) && now - atWork.since < AT_WORK_MS) return current
+  const others = AT_WORK.filter(one => one !== atWork.tool)
+  atWork = { tool: others[Math.floor(Math.random() * others.length)]!, since: now }
+  return atWork.tool
+}
+/** Seconds since the tool in hand came out, while its cap-lift is still playing. */
+const toolOutAt = (activity: Activity, now: number): number | undefined =>
+  AT_WORK.includes(activity) && now - atWork.since < TOOL_OUT_S * 1000 ? (now - atWork.since) / 1000 : undefined
 const activityAtom = atom({ plugin: 'myco-panel', key: 'activity' } as const, 'thinking' as Activity, { shape: 'activity-1' })
 /** What a tool call is, for the big crab: anything else is thinking between tools. */
 const ACTIVITY: Record<string, Activity> = {
@@ -332,9 +346,14 @@ const colorOfNote = (graph: Graph, path: string): string => {
 
 // The Tools cards: which funguy pose shows each chore, and their size in pane pixels.
 const CHORE_POSE: Record<string, Pose> = { update: 'used', review: 'look', audit: 'audit', inbox: 'inbox', health: 'links', wrap: 'changes' }
+// Small tiles, the funguy and the chore's name, as many to a row as the pane holds (two in a narrow one;
+// a tile is at least CARD_PX pane pixels so a name like "Health check" fits),
+// so the six chores take two or three short rows and the Tools tab needs no scrolling.
 const ICON_W = 66
-const CARD_PX = 150
-const CARD_ROW_PX = 54 + 2 * 20 + 24
+const CARD_PX = 120
+const CARD_GAP_PX = 8
+const CARD_ROW_PX = 54 + 20 + 24 + CARD_GAP_PX
+const cardsPerRow = (width: number) => Math.min(6, Math.max(1, Math.floor((width + CARD_GAP_PX) / (CARD_PX + CARD_GAP_PX))))
 
 let hasCards: boolean | undefined
 async function canDrawCards($: EngineInterface): Promise<boolean> {
@@ -403,8 +422,10 @@ export const register: Register = (on, options) => {
 
   on('tool.call', async ($, e, next) => {
     // Only a change redraws: a run of reads draws once.
-    const doing = ACTIVITY[e.tool] ?? 'thinking'
-    if ((await read($, activityAtom)) !== doing) await update($, activityAtom, () => doing)
+    const current = await read($, activityAtom)
+    const kind = ACTIVITY[e.tool] ?? 'thinking'
+    const doing = kind === 'shell' ? toolFor(current, await $.clock.now()) : kind
+    if (current !== doing) await update($, activityAtom, () => doing)
     const ran = await next(e)
     // Watching only: a failure here must never change the call's answer.
     if (ran.deny === undefined && ran.isError !== true) {
@@ -656,6 +677,7 @@ export const register: Register = (on, options) => {
             trail,
             isRunning,
             activity,
+            toolOut: isRunning ? toolOutAt(activity, now) : undefined,
             isStill,
             endedAt: endedAt || undefined,
             width,
@@ -908,21 +930,39 @@ export const register: Register = (on, options) => {
     let cards = null
     if (view === 'links' && e.surface !== 'terminal' && isNewEngine) {
       const { Svg } = $.ui.resolve(e)
+      const perRow = cardsPerRow(width)
+      // Box widths count cells, not pixels: each tile takes its share of the row as a percentage.
+      const share = `${Math.floor(100 / perRow)}%`
+      const rowsOf = CHORES.reduce<(typeof CHORES)[number][][]>((all, chore, k) => {
+        if (k % perRow === 0) all.push([])
+        all[all.length - 1]!.push(chore)
+        return all
+      }, [])
+      // Each tile idles on its own clock, a few seconds apart, so one blinks or waves while the others rest.
+      // Timed from now, so a redraw carries on where it was instead of starting over.
+      const iconClock = (k: number): Clock | undefined =>
+        isStill ? undefined : (seconds, offset = 0) => `begin="-${((now / 1000 + offset + k * 2.9) % seconds).toFixed(2)}s" dur="${seconds}s" repeatCount="indefinite"`
+      // No wider than the sponge strip, so on a wide pane the tiles sit together under it.
       cards = (
-              <Box flexDirection="row" flexWrap="wrap" gap={1}>
-                {CHORES.map(chore => {
-                  const icon = drawIcon(CHORE_POSE[chore.key] ?? 'idle')
-                  return (
+        <Box flexDirection="column" gap={1} width={Math.floor(Math.min(width, 720) / COLUMN_PX)}>
+          {rowsOf.map((row, r) => (
+            <Box key={`chores-${r}`} flexDirection="row" gap={1}>
+              {row.map(chore => {
+                const icon = drawIcon(CHORE_POSE[chore.key] ?? 'idle', 2, iconClock(CHORES.indexOf(chore)))
+                return (
+                  <Box key={`tile-${chore.key}`} width={share} flexGrow={1} flexShrink={1} flexDirection="column" alignItems="stretch">
                     <Button key={chore.key} label={chore.label} onPress={() => offerChore(chore)}>
-                      <Box flexDirection="column" alignItems="center" width={CARD_PX}>
+                      <Box flexDirection="column" alignItems="center">
                         <Svg width={ICON_W} height={icon.height} source={icon.source} alt="" />
-                        <Text bold>{chore.label}</Text>
-                        <Text dimColor wrap="truncate-end">{chore.about}</Text>
+                        <Text bold wrap="truncate-end">{chore.label}</Text>
                       </Box>
                     </Button>
-                  )
-                })}
-              </Box>
+                  </Box>
+                )
+              })}
+            </Box>
+          ))}
+        </Box>
       )
     }
     // The Tools tab is the app's own controls: a strip of sponge above and below them.
@@ -945,8 +985,7 @@ export const register: Register = (on, options) => {
       if (view !== 'links' && (pages > 1 || (view === 'look' && toLookAt > 0))) taken += 40
       // Tools: two strips, two headings, a row per upkeep button, and the map's lines.
       if (view === 'links') {
-        const perRow = Math.max(1, Math.floor((width + 8) / (CARD_PX + 24)))
-        taken += 2 * 30 + 2 * ROW_PX + 2 * 14 + (isNewEngine ? Math.ceil(CHORES.length / perRow) * CARD_ROW_PX : CHORES.length * 30) + (mapUrl ? 120 : 50)
+        taken += 2 * 30 + 2 * ROW_PX + 2 * 14 + (isNewEngine ? Math.ceil(CHORES.length / cardsPerRow(width)) * CARD_ROW_PX : CHORES.length * 30) + (mapUrl ? 120 : 50)
       }
       const steps = await read($, crabAtom)
       await read($, settledAtom)
@@ -964,7 +1003,7 @@ export const register: Register = (on, options) => {
         : view === 'changes'
           ? 'changes'
           : view
-      const sheet = drawBuddy(pose, timeline, Math.min(width, 720), Math.min(360, rows * ROW_PX - taken), isStill, isRunning ? activity : 'calm')
+      const sheet = drawBuddy(pose, timeline, Math.min(width, 720), Math.min(360, rows * ROW_PX - taken), isStill, isRunning ? activity : 'calm', isRunning ? toolOutAt(activity, now) : undefined)
       if (sheet) buddy = <Svg width={Math.min(width, 720)} height={sheet.height} source={sheet.source} alt="" />
     }
     const show = (next: 'map' | 'used' | 'look' | 'changes' | 'links') => async () => {

@@ -1,7 +1,7 @@
 // Pure: the "Used" and "To look at" pages as drawn tables. One SVG unit is one pane pixel.
 import { INK, LIMIT, SOFT, cut, esc, heading, n, tip, words } from './graph'
 import { COLORS, type Row } from './notes'
-import { BIG, LIGHT, bigCrab, bigCrabWalk, card, type Motion, cluster, idle, rooted, sponge, spellWidth, steps, type Pose } from './pixel'
+import { BIG, LIGHT, bigCrab, bigCrabWalk, card, type Clock, type Motion, cluster, idle, rooted, sponge, spellWidth, steps, type Pose } from './pixel'
 
 export type Entry = { name: string; color: string; pill: string; isEdited: boolean; ask: string; why: string; rel?: string }
 /** `spots`: where a note's name goes, in pane pixels from the drawing's top left, for the panel to lay a real link on. */
@@ -266,6 +266,7 @@ export function drawBuddy(
   room: number,
   isStill = false,
   motion: Motion = 'calm',
+  toolOut?: number,
 ): Sheet | undefined {
   // Whole pane pixels to a crab pixel, so the edges stay crisp; never so big that it crowds the list.
   const u = Math.min(10, Math.floor(Math.min((room - 8) / (BIG.rows + 2), (width - 8) / (BIG.cols + 6))))
@@ -277,15 +278,16 @@ export function drawBuddy(
   // Landings still to come paint in one by one as the crab on the map walks. Still: the crab as it is now;
   // the panel redraws later.
   const steps = isStill ? timeline.slice(0, 1) : timeline
-  const source = svg(width, height, bigCrabWalk(x, u + 2, u, pose, steps, loop, motion))
+  const source = svg(width, height, bigCrabWalk(x, u + 2, u, pose, steps, loop, motion, undefined, toolOut))
   // Too long for one drawing: now and the end alone.
-  if (source.length > LIMIT && steps.length > 2) return drawBuddy(pose, [steps[0]!, steps[steps.length - 1]!], width, room, isStill, motion)
+  if (source.length > LIMIT && steps.length > 2) return drawBuddy(pose, [steps[0]!, steps[steps.length - 1]!], width, room, isStill, motion, toolOut)
   return { height, source }
 }
 
-/** A small still funguy in a pose, for a picture button: whole crab pixels, `u` pane pixels each. */
-export function drawIcon(pose: Pose, u = 2): Sheet {
+/** A small funguy in a pose, for a picture button: whole crab pixels, `u` pane pixels each.
+ * With a clock it idles as the big one does at rest (a glance, a blink, a hop, a wave); without, it stands still. */
+export function drawIcon(pose: Pose, u = 2, loop?: Clock): Sheet {
   const width = (BIG.cols + 2) * u
   const height = (BIG.rows + 2) * u
-  return { height, source: svg(width, height, bigCrab(u, u, u, pose, [])) }
+  return { height, source: svg(width, height, bigCrab(u, u, u, pose, [], loop, 'calm')) }
 }
