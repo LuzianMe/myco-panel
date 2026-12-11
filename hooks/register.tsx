@@ -27,7 +27,7 @@ import {
 } from './notes'
 import { cells } from './cells'
 import { drawPocket, mapButton, mapCrab, SOFT, type UsagePart, areasOf, cut, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
-import { SCRATCH_S, canSpell, type Clock, type Pose } from './pixel'
+import { SCRATCH_S, canSpell, type Clock, type Mood, type Pose } from './pixel'
 import { changePages, drawBuddy, drawPalName, drawIcon, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
 const PANE = 'myco-panel'
@@ -145,6 +145,38 @@ function usageParts(limits: readonly { kind: string; percentUsed: number; resets
   return parts
 }
 
+/**
+ * How your Myco-Pal feels: tired when the 5-hour limit is past 75% and nearly spent, wilting when the 7-day one is
+ * past 80% and nearly spent (`strained`), in falling snow the last 15 minutes before the cache goes cold, frosted once cold.
+ * The demo shows its own.
+ */
+async function moodNow($: EngineInterface, now: number, isRunning: boolean): Promise<Mood | undefined> {
+  if (isDemo) return demoMood
+  const limits = (await $.session.usage().catch(() => undefined))?.rateLimits ?? []
+  const of = (kind: string) => limits.find(one => one.kind === kind)
+  const tired = strained(of('five_hour'), 5 * 60 * 60_000, 75, now)
+  const wilting = strained(of('seven_day'), 7 * 24 * 60 * 60_000, 80, now)
+  const endedAt = await read($, endedAtom)
+  // While Claude works the cache is hot.
+  const left = isRunning ? Infinity : endedAt > 0 ? endedAt + CACHE_WARM_MS - now : Infinity
+  const chill = left <= 0 ? 'cold' : left <= 15 * 60_000 ? 'cooling' : undefined
+  return tired || wilting || chill ? { tired, wilting, chill, chillLeft: chill === 'cooling' ? left : undefined } : undefined
+}
+
+/**
+ * Whether a limit is nearly spent: past `floor`%, and either 95% used or on pace (its use so far in this window, kept
+ * up till it resets) to reach 95% before it resets. So 99% with 27 minutes left is tired, 80% with 20 minutes left is not.
+ */
+function strained(limit: { percentUsed: number; resetsAt?: string } | undefined, window: number, floor: number, now: number): boolean {
+  if (!limit || limit.percentUsed <= floor) return false
+  if (limit.percentUsed >= 95) return true
+  const left = limit.resetsAt ? Date.parse(limit.resetsAt) - now : NaN
+  if (!Number.isFinite(left)) return true
+  if (left <= 0) return false
+  const gone = 1 - Math.min(1, left / window)
+  return gone <= 0 || limit.percentUsed / gone >= 95
+}
+
 /** Your Myco-Pal's first name, for Claude's own lines; none while it is plain Myco-Pal. */
 const palFirst = (): string | undefined => (palName === PAL ? undefined : palName.trim().split(/\s+/)[0])
 
@@ -184,12 +216,28 @@ async function namePal($: EngineInterface, given: string) {
 }
 
 /** The demo's animations, in order: one plays (and replays) till the pal is clicked. */
-const DEMO: Activity[] = ['thinking', 'reading', 'searching', 'editing', 'shell', 'water', 'typing', 'gear']
+const DEMO: (Activity | DemoMood | DemoMix)[] = ['thinking', 'reading', 'searching', 'editing', 'shell', 'water', 'typing', 'gear', 'tired', 'wilting', 'snow', 'frost', 'tired in the frost', 'laptop while tired', 'harvest while wilting']
+/** Work with a mood's small signs on it. */
+type DemoMix = 'laptop while tired' | 'harvest while wilting'
+const DEMO_MIXES: Record<DemoMix, { tool: Activity; mood: Mood }> = {
+  'laptop while tired': { tool: 'typing', mood: { tired: true } },
+  'harvest while wilting': { tool: 'shell', mood: { wilting: true } },
+}
+/** The moods at rest, for the demo: what each shows. */
+type DemoMood = 'tired' | 'wilting' | 'snow' | 'frost' | 'tired in the frost'
+const DEMO_MOODS: Record<DemoMood, Mood> = {
+  tired: { tired: true },
+  wilting: { wilting: true },
+  snow: { chill: 'cooling', chillLeft: 4 * 60_000 },
+  frost: { chill: 'cold' },
+  'tired in the frost': { tired: true, chill: 'cold' },
+}
+let demoMood: Mood | undefined
 /** The watering is told once, and outside the demo a tool is out about 10 s (`AT_WORK_MS`): the demo starts it over
  * after 12 s, so it shows what a real one shows. The rest loop by themselves. */
 const DEMO_ONCE_MS: Partial<Record<Activity, number>> = { water: 12_000 }
 let demoAt = 0
-const DEMO_NAMES: Record<Activity, string> = { thinking: 'thinking', reading: 'reading', searching: 'searching', editing: 'writing', shell: 'harvest', water: 'watering', typing: 'laptop', gear: 'gear' }
+const DEMO_NAMES: Record<Activity | DemoMood | DemoMix, string> = { 'laptop while tired': 'laptop while tired', 'harvest while wilting': 'harvest while wilting', thinking: 'thinking', reading: 'reading', searching: 'searching', editing: 'writing', shell: 'harvest', water: 'watering', typing: 'laptop', gear: 'gear', tired: 'tired (5H)', wilting: 'wilting (7D)', snow: 'snow (cache cooling)', frost: 'frost (cache cold)', 'tired in the frost': 'tired in the frost' }
 let demoRun = 0
 /** Shows the demo's current animation from its start, and starts it over each time it ends. */
 async function demoShow($: EngineInterface) {
@@ -198,12 +246,23 @@ async function demoShow($: EngineInterface) {
   const play = async () => {
     if (!isDemo || run !== demoRun) return
     const at = await $.clock.now()
-    if (AT_WORK.includes(tool)) atWork = { tool, since: at }
+    if (tool in DEMO_MOODS) {
+      // A mood shows at rest: nothing running, the mood standing in for the real one.
+      demoMood = DEMO_MOODS[tool as DemoMood]
+      await update($, runningAtom, () => false)
+      await update($, readyAtom, () => false)
+      await update($, settledAtom, k => k + 1)
+      return
+    }
+    const mix = DEMO_MIXES[tool as DemoMix]
+    demoMood = mix?.mood
+    const job = mix ? mix.tool : (tool as Activity)
+    if (AT_WORK.includes(job)) atWork = { tool: job, since: at }
     takenOutAt = at
     await update($, runningAtom, () => true)
-    await update($, activityAtom, () => tool)
+    await update($, activityAtom, () => job)
     await update($, settledAtom, k => k + 1)
-    const once = DEMO_ONCE_MS[tool]
+    const once = DEMO_ONCE_MS[job]
     if (once) $.clock.after(once, () => void play())
   }
   await play()
@@ -969,6 +1028,7 @@ export const register: Register = (on, options) => {
             toolOut: isRunning ? toolOutAt(activity, now) : undefined,
             scratch: scratchAt(await read($, scratchAtom), now, isRunning),
             usage: usageLine,
+            mood: await moodNow($, now, isRunning),
             pal: (await palFirstOf($)) && palName,
             together,
             isStill,
@@ -1402,7 +1462,7 @@ export const register: Register = (on, options) => {
           steps, used: [], trail: [], isRunning, activity: isRunning ? activity : undefined,
           toolOut: isRunning ? toolOutAt(activity, now) : undefined, scratch, isStill, width: pocketWidth, height: pocketRoom, now,
           label: path => path, title: '', notes: undefined, checkedAt: '', toLookAt: undefined, ask: '',
-          typing: typing >= 0 && !isRunning ? typing / 6 : undefined, isReady,
+          typing: typing >= 0 && !isRunning ? typing / 6 : undefined, isReady, mood: await moodNow($, now, isRunning),
         })
         const spot = (b: { x: number; y: number; w: number; h: number }) => ({
           top: Math.max(0, Math.min(Math.round(b.y / ROW_PX), Math.floor(home.height / ROW_PX) - 1)), left: Math.round(b.x / COLUMN_PX),

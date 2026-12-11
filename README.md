@@ -59,6 +59,27 @@ it on a pixel stem, and your Myco-Pal picks it and eats it in three bites.
 Press the big middle button and it waves. Under the pocket, how long you have been together this session. There may
 be other things to find.
 
+### Moods: the session at a glance
+The labels under the title give your **5H** and **7D** limits and the **cache** in numbers; your Myco-Pal shows the
+same at a glance, so you can tell how the session stands without reading a thing.
+
+![Five moods in the pocket: tired with z's (5H nearly spent), wilting with a dull cap and spores under a pale haze (7D nearly spent), snow falling and settling on the cap (cache cooling), frost on the cap (cache cold), and tired in the frost](assets/moods.png)
+
+*Drawn by the panel's own code ([tools/screens](tools/screens/moods.mts) makes it again).*
+
+- **Tired** when the 5-hour limit is nearly spent: past 75%, and at 95% or on pace to reach it before it resets (so
+  99% with half an hour left counts, 80% with twenty minutes left does not). Heavy lids, slow blinks, a yawn with a
+  stretch, z's drifting up; it stays put while the view behind it sways, a little drunk.
+- **Wilting** when the 7-day limit is nearly spent, by the same rule past 80%. Its cap dulls, it slumps and thins,
+  twig arms and legs grown over with mycelium, sad eyes; spores drift off its cap and burst out in clouds, and the
+  view fades in and out around it.
+- **Snow** in the last 15 minutes before the prompt cache goes cold: flakes fall and settle on its cap, thicker in the
+  last five, and it shivers now and then. **Frost** once the cache is cold: the snow stops and frost stays on its cap.
+
+They combine: the weather goes with either, and wilting wins over tired. While Claude works your Myco-Pal keeps small
+signs of a mood on any animation (heavy or sad eyes, a z or a spore, the dull cap, the swaying or fading view), so it
+shows even mid-turn.
+
 ## You need
 - Claude Code 2.1.337 or later (picture buttons, scrolling lists, note links).
 - The [myco-notes](https://github.com/LuzianMe/myco-notes) plugin, and a repository set up with it.
@@ -116,7 +137,7 @@ the notes of the turn in order under it. The other tabs show as text. Your termi
 | `/myco-panel map URL` | Saves where your notes map is served. Without a URL, forgets it. |
 | `/myco-panel name NAME` | Names your Myco-Pal (it's yours: call it what you like); the Tools tab has the same name field. `name` alone says its name; `name -` goes back to Myco-Pal. |
 | `/myco-panel pronoun she` | How Claude's working line calls your named Myco-Pal between its names ("Clawdyn is reading…", then "She's searching…"): she, he, they (the default) or it; also under Edit on the Tools tab. |
-| `/myco-panel demo` | Your Myco-Pal shows each animation in turn, over and over, till you click it for the next: thinking, reading, searching, writing, harvest, watering, laptop, gear. Run again to stop. |
+| `/myco-panel demo` | Your Myco-Pal shows each animation in turn, over and over, till you click it for the next: thinking, reading, searching, writing, harvest, watering, laptop, gear, then the moods (tired, wilting, snow, frost, tired in the frost) and two of them at work. Run again to stop. |
 | `/myco-panel size` | Says the pane size last drawn, for bug reports. |
 
 | Option | Default | Does |

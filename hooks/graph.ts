@@ -1,7 +1,7 @@
 // Pure: reads links and areas out of note texts, picks what to draw, draws the SVG.
 import type { Graph, GraphNote, Used } from '../types'
 import {
-  BIG, GAZES, SEEP_MS, PLACES, bigCrabLooks, bigCrabWalk, eyesAt, CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, type Palette, rooted, settling, shade, spell,
+  BIG, GAZES, SEEP_MS, PLACES, bigCrabLooks, bigCrabWalk, eyesAt, CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, type Palette, rooted, settling, shade, spell, type Mood,
   spellWidth, sponge, trace, type Bits, type Motion, pocket, pocketSize, walkOf, noise, HARVEST, overgrowth, TOOL_OUT_S,
 } from './pixel'
 
@@ -220,6 +220,8 @@ export type Scene = {
   typing?: number
   /** A turn has ended and the person has done nothing since: the big crab shows it is ready for them. */
   isReady?: boolean
+  /** How your Myco-Pal feels at rest: tired, wilting, cold (from the plan's limits and the cache). */
+  mood?: Mood
 }
 
 const VERB: Record<Used['use'], string> = { edited: 'Editing', read: 'Reading', searched: 'Searching', shell: 'Shell on' }
@@ -499,7 +501,9 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   let pan = (_f: number) => ''
   let pad = { l: 3, r: 3, t: 1, b: 1 }
   // At rest with nothing to walk and nobody typing to it, now and then it strolls a few steps in its pocket.
-  const strolls = !scene.isRunning && scene.isReady !== true && scene.typing === undefined && !route
+  // Tired or wilting, it stays put.
+  const drowsy = scene.mood?.wilting ? 'fading' : scene.mood?.tired ? 'drunk' : undefined
+  const strolls = !scene.isRunning && scene.isReady !== true && scene.typing === undefined && !route && !drowsy
   const motionHere: Motion = strolls ? 'strolling' : doingMotion(scene)
   if (route && backdrop) {
     const total = route[route.length - 1]!.t
@@ -545,6 +549,8 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
       pan = f => `<animateTransform attributeName="transform" type="translate" calcMode="spline" keySplines="${ease}" values="${keys.map(one => `${n(one[1] * f)} 0`).join(';')}" keyTimes="${keys.map(one => (one[0] / total).toFixed(4)).join(';')}" ${loopIn(Math.round(total * 100) / 100)}/>`
     }
   }
+  // Drunk, the view sways and tilts round it; a little more of the map is drawn, so its edges stay out of sight.
+  if (drowsy === 'drunk') pad = { l: pad.l + 2, r: pad.r + 2, t: pad.t + 2, b: pad.b + 2 }
   // The mat it walks on slides with the view: a speckle every few pixels.
   const floorBits: Bits = new Map()
   const floorFrom = -pad.l * 2 - 2
@@ -554,9 +560,27 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   const clip = `pocket-glass-${Math.round(glass.x)}-${Math.round(glass.y)}`
   // At the laptop the view stays as it is: no zoom (the owner's choice, 2026-12-11).
   const scene_ = behind(glass, k, b, pad)
+  // How the view looks when it is drowsy, smooth as everything but the pal. Tired: drunk, the view sways, tilts and
+  // drifts, never quite still. Wilting: fading in and out, the view dims away under a pale haze and slowly comes back.
+  const [gx, gy] = [n(glass.x + glass.w / 2), n(glass.y + glass.h / 2)]
+  const eased = (k2: number) => `calcMode="spline" keySplines="${Array(k2).fill('.45 0 .55 1').join(';')}"`
+  let daze = ''
+  let haze = ''
+  if (loopIn && drowsy === 'drunk')
+    daze =
+      `<animateTransform attributeName="transform" type="rotate" values="-1.4 ${gx} ${gy};1.6 ${gx} ${gy};-0.6 ${gx} ${gy};1 ${gx} ${gy};-1.4 ${gx} ${gy}" keyTimes="0;.27;.5;.76;1" ${eased(4)} ${loopIn(9.4)}/>` +
+      `<animateTransform attributeName="transform" type="translate" additive="sum" values="0 0;${n(d * 0.9)} ${n(d * 0.4)};${n(-d * 0.6)} ${n(-d * 0.3)};${n(d * 0.3)} ${n(d * 0.5)};0 0" keyTimes="0;.3;.55;.8;1" ${eased(4)} ${loopIn(6.7)}/>`
+  if (loopIn && drowsy === 'fading') {
+    const fog = `${clip}-fog`
+    const pulse = (values: string) => `<animate attributeName="opacity" values="${values}" keyTimes="0;.35;.55;.8;1" ${eased(4)} ${loopIn(8.6)}/>`
+    daze = pulse('1;.3;.22;.85;1')
+    haze =
+      `<radialGradient id="${fog}" cx="50%" cy="55%" r="70%"><stop offset="0" stop-color="#e9e0f2" stop-opacity=".05"/><stop offset=".6" stop-color="#d9cde8" stop-opacity=".18"/><stop offset="1" stop-color="#0c0a12" stop-opacity=".75"/></radialGradient>` +
+      `<rect x="${n(home.screen.x)}" y="${n(home.screen.y)}" width="${n(sw * d)}" height="${n(sh * d)}" fill="url(#${fog})" opacity="0">${pulse('0;.9;1;.2;0')}</rect>`
+  }
   const view =
     `<clipPath id="${clip}"><rect x="${n(home.screen.x)}" y="${n(home.screen.y)}" width="${n(sw * d)}" height="${n(sh * d)}"/></clipPath>` +
-    `<g clip-path="url(#${clip})"><g>${pan(FAR)}${scene_}</g><g>${pan(1)}${floor}</g></g>`
+    `<g clip-path="url(#${clip})"><g>${daze}<g>${pan(FAR)}${scene_}</g><g>${pan(1)}${floor}</g></g>${haze}</g>`
   // Its feet on the mycelium floor, in the middle of the screen.
   const x = Math.round(home.screen.x + (sw * d - BIG.cols * u) / 2)
   const y = home.screen.y + (sh - 1) * d - BIG.rows * u
@@ -581,12 +605,17 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   // started when that frame loaded, while the stem stays in the image on the map's clock; the two drifted apart, so
   // the stem and the cap grew and sank out of step, more or less depending on when the frame last loaded.
   // (Not while a colour is still seeping in: the watching crab in the frame would show it done at once.)
-  const atRest = !fixing && pose === 'idle' && loop !== undefined && timeline.length === 1 && !isReady
+  // In a mood it shows it, and does not watch the pointer (the watching crab in the frame has no mood).
+  // At work it keeps small signs of it (heavy lids, a spore, the dull cap); at rest it shows it in full.
+  const mood = scene.mood
+  const moody = !fixing && mood !== undefined && (mood.tired || mood.wilting || mood.chill !== undefined)
+  const atRest = !fixing && pose === 'idle' && loop !== undefined && timeline.length === 1 && !isReady && !moody
   const eyes = eyesAt('idle')
   const [ex, ey] = [x + eyes.col * u, y + eyes.row * u]
   // The prompt box is left of the pane and about level with its foot: the caret's start far left, its end near.
   const typed = atRest && scene.typing !== undefined ? toward(-40 - (1 - scene.typing) * 520 - ex, scene.height - 24 - ey) : undefined
-  const crab = bigCrabWalk(x, y, u, pose, timeline, loop, fixing ? 'harvesting' : doing ?? (isReady ? 'ready' : strolls && !typed ? 'strolling' : 'calm'), typed, scene.toolOut, scene.scratch, true)
+  const resting = isReady ? 'ready' : mood?.wilting ? 'wilting' : mood?.tired ? 'tired' : strolls && !typed ? 'strolling' : 'calm'
+  const crab = bigCrabWalk(x, y, u, pose, timeline, loop, fixing ? 'harvesting' : doing ?? resting, typed, scene.toolOut, scene.scratch, true, mood)
   const scale = `scale(${(1 / k).toFixed(6)})`
   // At rest and not watching the caret, it watches the pointer: the whole crab is drawn in the tooltips' frame then,
   // its looks over it, so its eyes and body keep one clock. Drawn in the image under the frame and looks in the

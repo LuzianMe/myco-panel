@@ -771,11 +771,24 @@ const FACES: Record<string, { l: Px; r: Px }> = {
   closed: { l: [[0, 2], [1, 2]], r: [[0, 2], [1, 2]] },
   happy: { l: [[-1, 1], [0, 0], [1, 0], [2, 1]], r: [[-1, 1], [0, 0], [1, 0], [2, 1]] },
   squint: { l: [[0, 0], [1, 1], [0, 2]], r: [[1, 0], [0, 1], [1, 2]] },
+  // Lids half down: tired, or wilting.
+  heavy: { l: [[0, 1], [1, 1], [0, 2], [1, 2]], r: [[0, 1], [1, 1], [0, 2], [1, 2]] },
+  // Sad: each eye higher at its inner corner, as under a worried brow; and the same, heavy.
+  sad: { l: [[1, 0], [0, 1], [1, 1], [0, 2], [1, 2]], r: [[0, 0], [0, 1], [1, 1], [0, 2], [1, 2]] },
+  sadHeavy: { l: [[1, 1], [0, 2], [1, 2]], r: [[0, 1], [0, 2], [1, 2]] },
 }
 export type FaceName = keyof typeof FACES
 
 /** How the big crab moves: calm at rest, and while Claude works a pattern for what it is doing. */
-export type Motion = 'calm' | 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'water' | 'typing' | 'gear' | 'ready' | 'strolling' | 'harvesting'
+export type Motion = 'calm' | 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'water' | 'typing' | 'gear' | 'ready' | 'strolling' | 'harvesting' | 'tired' | 'wilting'
+
+/**
+ * How your Myco-Pal feels, from the plan's limits and the prompt cache: tired when the 5-hour limit is nearly spent,
+ * wilting when the 7-day one is, shivering in falling snow in the last 15
+ * minutes before the cache goes cold (`chillLeft` ms left), frosted once it is cold. Wilting wins over tired; the
+ * weather goes with either.
+ */
+export type Mood = { tired?: boolean; wilting?: boolean; chill?: 'cooling' | 'cold'; chillLeft?: number }
 
 /** A pattern: steps of whole pixels for the crab, frame by frame; its things held move freely. */
 type Script = {
@@ -892,6 +905,21 @@ const SCRIPTS: Record<Motion, Script> = {
     armL: [[0, -1, 0.18], [0, 0, 0.18]],
     armR: [[0, 0, 0.18], [0, -1, 0.18]],
   },
+  // Tired (the 5-hour limit nearly used): heavy lids, long slow blinks, a yawn with a stretch now and then.
+  tired: {
+    face: [['heavy', 2.6], ['closed', 0.7], ['heavy', 1.8], ['closed', 1.3], ['heavy', 0.6], ['squint', 1.0], ['heavy', 2.0]],
+    body: [[0, 0, 7.0], [0, -1, 1.0], [0, 0, 2.0]],
+    legsA: [[0, 7.0], [-1, 1.0], [0, 2.0]],
+    legsB: [[0, 7.0], [-1, 1.0], [0, 2.0]],
+    armL: [[0, 0, 7.0], [0, -2, 1.0], [0, 0, 2.0]],
+    armR: [[0, 0, 7.0], [0, -2, 1.0], [0, 0, 2.0]],
+  },
+  // Wilting (the 7-day limit nearly used): slumped a pixel, sad eyes, heavy and low, a slow blink.
+  wilting: {
+    face: [['sad', 3.0], ['closed', 0.6], ['sadHeavy', 2.4], ['down', 1.6], ['sad', 2.0], ['sadHeavy', 1.4]],
+    body: [[0, 1, 11.0]],
+    legsA: [[0, 11.0]],
+  },
   // Turning a gear: eyes up on it, a blink, a small bob as it turns.
   gear: {
     face: [['upRight', 1.6], ['closed', 0.12], ['upRight', 1.2], ['happy', 0.6]],
@@ -904,7 +932,7 @@ const SCRIPTS: Record<Motion, Script> = {
  * notes it has landed on, oldest first, place by place as the small crab is. With `loop` it moves to
  * `motion`'s pattern: its own body, eyes, arms and legs in whole pixels, the things it holds freely.
  */
-export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: string[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName, toolOut?: number, scratch?: number, inPlace = false, glow?: Glow): string {
+export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: string[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName, toolOut?: number, scratch?: number, inPlace = false, glow?: Glow, mood?: Mood): string {
   // Now and then at rest (`scratch` seconds ago) it lifts its cap and scratches the brain under it, eyes shut happy.
   const scratching = loop !== undefined && scratch !== undefined && scratch >= 0 && scratch < SCRATCH_S && (pose === 'idle' || pose === 'think')
   const colorsOf = (p: Palette): Record<string, string> => ({
@@ -913,6 +941,8 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     1: p.speck, 5: p.legs[0], 6: p.legs[1], 7: p.legs[2], 8: p.legs[3], a: p.armL, r: p.armR, A: p.armL, R: p.armR,
   })
   const colors = colorsOf(soaked(landed))
+  // Wilting: the cap's colours dull toward a dry brown.
+  if (mood?.wilting) for (const k of ['c', 'd', 'w']) colors[k] = mix(colors[k]!, '#7d6a5c', 0.45)
   const keys = Object.keys(colors)
   const palette = [GROUND, ...keys.map(k => colors[k]!)]
   const code = (ch: string) => keys.indexOf(ch) + 1
@@ -955,6 +985,16 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       if (j !== legRow + 1) continue
       for (const up of [1, 2]) one.bits.set(key - up * 4096, one.bits.get(key)!)
       for (const up of [1, 2]) for (const dx of [-1, 0, 1]) one.ground.set((j - up) * 4096 + i + dx, 0)
+    }
+  }
+  // Wilting, its arms are thin twigs: only their lower row is kept (the rest is drawn with the waist, below).
+  if (mood?.wilting && pose === 'idle' && motion === 'wilting') {
+    for (const arm of [parts.armL, parts.armR]) {
+      if (!arm.bits.size) continue
+      const low = Math.max(...[...arm.bits.keys()].map(key => Math.floor(key / 4096)))
+      arm.bits = new Map([...arm.bits].filter(([key]) => Math.floor(key / 4096) === low))
+      arm.ground = new Map()
+      for (const key of arm.bits.keys()) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) arm.ground.set(key + dy * 4096 + dx, 0)
     }
   }
   // Each part's dark edge stops at the body, so no line runs between a leg or an arm and the body.
@@ -1052,10 +1092,31 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   const xOnly = (list?: [number, number][]) => steps((list ?? []).map(f => [px(f[0], 0), f[1]]))
 
   // The eyes: one face at a time, each shown for its turn.
+  // Tired at work: every look goes heavy, its top row gone, as if the lids hang half down; a smile or a look up is
+  // too bright for it and stays plain heavy. Wilting at work: every look goes sad.
+  const droops = (mood?.tired || mood?.wilting) && motion !== 'tired' && motion !== 'wilting'
+  // Wilting at work: sad, each eye's top row kept only at its inner corner, as under a worried brow.
+  const sadOf = (name: FaceName): { l: Px; r: Px } => {
+    const one = FACES[name === 'happy' || name === 'squint' || name === 'heavy' ? 'open' : name]!
+    const top = (px: Px) => Math.min(...px.map(([, r]) => r))
+    const inner = (px: Px, side: 1 | -1) => side * Math.max(...px.map(([c]) => side * c))
+    const keep = (px: Px, side: 1 | -1) => px.filter(([c, r]) => r > top(px) || c === inner(px, side))
+    return { l: keep(one.l, 1), r: keep(one.r, -1) }
+  }
+  const heavyOf = (name: FaceName): { l: Px; r: Px } => {
+    if (!droops || name === 'closed' || name.startsWith('sad')) return FACES[name]!
+    if (mood?.wilting) return sadOf(name)
+    if (name === 'heavy') return FACES[name]!
+    if (name === 'happy' || name === 'squint' || name.startsWith('up')) return FACES.heavy!
+    const top = (px: Px) => Math.min(...px.map(([, r]) => r))
+    const one = FACES[name]!
+    return { l: one.l.filter(([, r]) => r > top(one.l)), r: one.r.filter(([, r]) => r > top(one.r)) }
+  }
   const eyes = (name: FaceName): string => {
     const bits: Bits = new Map()
-    for (const [c, r] of FACES[name]!.l) set(bits, face.left + c + 1, face.row + r + 1, 0)
-    for (const [c, r] of FACES[name]!.r) set(bits, face.right + c + 1, face.row + r + 1, 0)
+    const shape = heavyOf(name)
+    for (const [c, r] of shape.l) set(bits, face.left + c + 1, face.row + r + 1, 0)
+    for (const [c, r] of shape.r) set(bits, face.right + c + 1, face.row + r + 1, 0)
     return paint(bits, [GROUND], x - u, y - u, u)
   }
   const faces = (() => {
@@ -1173,6 +1234,80 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       : ''
     // Its top rows stand above the crab's canvas, as the thinking bubble's do.
     around += `<g>${pop}${paint(bits, [GROUND, CREAM], x - u, y - 6 * u, u)}</g>`
+  }
+  // The moods' extras, in pixels that move smoothly: z's drifting up when tired, spores when wilting, snow falling
+  // while the cache cools.
+  // The falling snow: its own layer, so it falls on whatever the pal does.
+  let weather = ''
+  if (loop && mood) {
+    const dot = (cx: number, cy: number, size: number, color: string, anim: string) =>
+      `<rect x="${r1(cx)}" y="${r1(cy)}" width="${r1(size)}" height="${r1(size)}" fill="${color}" opacity="0" shape-rendering="crispEdges">${anim}</rect>`
+    const drift = (dx: number, dy: number, dur: number, at: number, spline = '.2 .6 .4 1') =>
+      `<animateTransform attributeName="transform" type="translate" calcMode="spline" keySplines="${spline}" values="0 0;${r1(dx)} ${r1(dy)}" begin="${r1(-at)}s" dur="${dur}s" repeatCount="indefinite"/>` +
+      `<animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.15;.7;1" begin="${r1(-at)}s" dur="${dur}s" repeatCount="indefinite"/>`
+    if (mood.tired) {
+      // Three z's, each its own little pixel letter, rising from above the cap to the right and fading; at work,
+      // just one now and then.
+      const z = ['zzzz', '..z.', '.z..', 'zzzz']
+      const h = u / 2
+      around += (motion === 'tired' ? [0, 1.4, 2.8] : [0])
+        .map((at, k) => {
+          const bits: Bits = new Map()
+          z.forEach((row, r) => [...row].forEach((ch, c) => ch === 'z' && set(bits, c, r, 0)))
+          const body = paint(bits, [CREAM], x + 22 * u, y + 5 * u, h)
+          return `<g opacity="0">${drift(2.5 * u, -4.5 * u, motion === 'tired' ? 4.2 : 9, at, motion === 'tired' ? undefined : '.2 .6 .4 1')}${body}</g>`
+        })
+        .join('')
+    }
+    if (mood.wilting && motion !== 'wilting') {
+      // At work: one spore drifting off the cap now and then.
+      around += `<g>${dot(x + 15 * u, y + 1.5 * u, u / 2, '#e6d3a8', drift(-2 * u, -6 * u, 8, 0))}</g>`
+    }
+    if (motion === 'wilting') {
+      // Spores: one drifts off the cap now and then, and every few seconds a little puff of them.
+      const spore = '#e6d3a8'
+      const h = u / 2
+      const lone = [0, 2.1, 4.3].map((at, k) => {
+        const cx = x + (9 + k * 6) * u
+        return `<g>${dot(cx, y + 1.5 * u, h, spore, drift((k - 1) * 2 * u, -6 * u, 6.3, at))}</g>`
+      })
+      // The puff: a ragged cloud of spores bursting from across the cap, each its own size, shade, way and pace,
+      // wobbling as it drifts and thins; a few big pale motes hang in it like smoke.
+      const PUFF_S = 5
+      const shades = [spore, '#f2e6c8', '#cdb88e', '#e6d3a8']
+      const puff = Array.from({ length: 20 }, (_, k) => {
+        const rnd = (salt: number) => noise(k * 7.31 + salt)
+        const cloud = k >= 16
+        const size = cloud ? u * (1.2 + rnd(1) * 0.6) : [u / 4, u / 2, u / 2, (3 * u) / 4][Math.floor(rnd(1) * 4)]!
+        const from = x + (11 + rnd(2) * 10) * u
+        const a = -Math.PI * (0.08 + rnd(3) * 0.84)
+        const far = (cloud ? 2.5 : 3 + rnd(4) * 5) * u
+        const [ex, ey] = [Math.cos(a) * far, Math.sin(a) * far * 0.8 - rnd(5) * 2 * u]
+        const wob = (rnd(6) - 0.5) * 2 * u
+        const t0 = 0.6 + rnd(7) * 0.08
+        const t1 = Math.min(0.9, t0 + 0.06 + rnd(8) * 0.06)
+        const t2 = Math.min(0.97, t1 + 0.1 + rnd(9) * 0.1)
+        const keys = `0;${t0.toFixed(3)};${t1.toFixed(3)};${t2.toFixed(3)};1`
+        const path = `0 0;0 0;${r1(ex * 0.55 + wob)} ${r1(ey * 0.6)};${r1(ex * 0.85 - wob / 2)} ${r1(ey * 0.9)};${r1(ex + wob / 3)} ${r1(ey - u)}`
+        const peak = cloud ? 0.3 : 0.75 + rnd(10) * 0.25
+        return dot(from, y + (1.5 + rnd(11)) * u, size, cloud ? '#efe6d6' : shades[k % 4]!,
+          `<animateTransform attributeName="transform" type="translate" calcMode="spline" keyTimes="${keys}" keySplines="0 0 1 1;.1 .7 .3 1;.3 0 .7 1;.3 0 .7 1" values="${path}" dur="${PUFF_S}s" repeatCount="indefinite"/>` +
+          `<animate attributeName="opacity" values="0;0;${peak};${r1(peak * 0.6)};0" keyTimes="${keys}" dur="${PUFF_S}s" repeatCount="indefinite"/>`)
+      })
+      around += lone.join('') + puff.join('')
+    }
+    if (mood.chill === 'cooling') {
+      // Snow, thicker in the last five minutes: half-pixel flakes falling with a little sway, gone at the floor.
+      const many = (mood.chillLeft ?? 0) <= 5 * 60_000 ? 18 : 10
+      weather += Array.from({ length: many }, (_, k) => {
+        const cx = x + (noise(k * 3.7 + 1) * (BIG_SIZE.cols + 4) - 2) * u
+        const dur = 4.5 + 2.5 * noise(k * 5.3)
+        const fall = (BIG_SIZE.rows + 2) * u
+        return dot(cx, y - 2 * u, u / 2, '#f4f8ff',
+          `<animateTransform attributeName="transform" type="translate" calcMode="spline" keyTimes="0;.33;.66;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1" values="0 0;${r1(u * 0.6)} ${r1(fall / 3)};${r1(-u * 0.4)} ${r1((fall * 2) / 3)};${r1(u * 0.3)} ${r1(fall)}" begin="${r1(-dur * noise(k * 9.1))}s" dur="${r1(dur)}s" repeatCount="indefinite"/>` +
+          `<animate attributeName="opacity" values="0;.95;.95;0" keyTimes="0;.08;.85;1" begin="${r1(-dur * noise(k * 9.1))}s" dur="${r1(dur)}s" repeatCount="indefinite"/>`)
+      }).join('')
+    }
   }
   let page = ''
   if (loop && motion === 'reading' && pose === 'used') {
@@ -1384,7 +1519,86 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       `<clipPath id="${id}"><path d="${glassShape}">${heldMove}</path></clipPath>` +
       `<g clip-path="url(#${id})"><g transform="translate(${r1(cx)} ${r1(cy)}) scale(1.5) translate(${r1(-cx)} ${r1(-cy)})">${body}</g></g>`
   }
-  const legs = `<g>${yOnly(script.legsA)}${draw(parts.legsA)}</g><g>${yOnly(script.legsB)}${draw(parts.legsB)}</g>`
+  // Snow settling on the cap as the cache cools (more the colder it gets), frost all over its top once it is cold.
+  if (mood?.chill && !scratching) {
+    const tops: [number, number][] = []
+    for (let col = 0; col < BIG_SIZE.cols; col++) {
+      const row = solid.findIndex(line => 'cdw'.includes(line[col] ?? '.'))
+      if (row >= 0) tops.push([col, row])
+    }
+    const bits: Bits = new Map()
+    if (mood.chill === 'cold') {
+      for (const [col, row] of tops) {
+        set(bits, col + 1, row + 1, 0)
+        if (noise(col * 2.3) < 0.35) set(bits, col + 1, row + 2, 1)
+      }
+    } else {
+      const cold = 1 - Math.min(1, (mood.chillLeft ?? 0) / (15 * 60_000))
+      for (const [col, row] of tops) if (noise(col * 4.1 + 2) < 0.15 + 0.6 * cold) set(bits, col + 1, row + 1, 0)
+    }
+    lid += paint(bits, mood.chill === 'cold' ? ['#e3f4ff', '#a9d6ee'] : ['#ffffff', '#ffffff'], x - u, y - u, u)
+  }
+  // Wilting: legs half as thick, and mycelium on it (pale threads rooting from the feet, creeping up the arms),
+  // spores clinging under the cap, ready to go.
+  let thinLegs = (_: Part) => ''
+  if (mood?.wilting && pose === 'idle' && motion === 'wilting') {
+    const MYC = '#efe6d2'
+    const h = u / 2
+    const mid = BIG_AT.col + 9.5
+    thinLegs = (one: Part) =>
+      [...one.bits.keys()]
+        .map(key => {
+          const [i, j] = [key % 4096, Math.floor(key / 4096)]
+          const outer = i - 1 < mid ? 0 : h
+          return `<rect x="${r1(x - u + i * u + outer)}" y="${r1(y - u + j * u)}" width="${r1(h)}" height="${r1(u)}" fill="${GROUND}"/>`
+        })
+        .join('') +
+      // Roots: a few half-pixel threads out along the floor from each foot.
+      [...one.bits.keys()]
+        .filter(key => !one.bits.has(key + 4096))
+        .map((key, k) => {
+          const [i, j] = [key % 4096, Math.floor(key / 4096)]
+          const fx = x - u + i * u + h / 2
+          const fy = y - u + (j + 1) * u - h
+          const side = (i - 1 < mid ? -1 : 1) * (k % 2 ? 1 : -1)
+          return `<path d="M${r1(fx)} ${r1(fy)}h${r1(side * h * 3)}v${r1(h)}h${r1(side * h * 2)}" stroke="${MYC}" stroke-width="${r1(h / 1.5)}" fill="none" opacity=".85" shape-rendering="crispEdges"/>`
+        })
+        .join('')
+    // The waist pulls in, half a pixel at most, in a curve; where an arm joins, only above it.
+    const px0 = (i: number) => x - u + i * u
+    const py0 = (j: number) => y - u + j * u
+    const armAt = new Set([...parts.armL.bits.keys(), ...parts.armR.bits.keys()])
+    let waist = ''
+    ;[[10, h / 2], [11, h], [12, h], [13, h], [14, h / 2]].forEach(([k, depth]) => {
+      const r = BIG_AT.row + k! + 1
+      const cols = [...parts.body.bits.keys()].filter(key => Math.floor(key / 4096) === r).map(key => key % 4096)
+      if (cols.length < 4) return
+      for (const [c, side] of [[Math.min(...cols), -1], [Math.max(...cols), 1]] as const) {
+        const joined = armAt.has(r * 4096 + c + side)
+        const left = side < 0 ? px0(c) : px0(c) + u - depth!
+        waist += `<rect x="${r1(left)}" y="${r1(py0(r))}" width="${r1(depth!)}" height="${r1(joined ? h : u)}" fill="${GROUND}"/>`
+      }
+    })
+    // The arms: half as thick, pale hairs of mycelium along their tops.
+    for (const key of armAt) {
+      const [i, j] = [key % 4096, Math.floor(key / 4096)]
+      waist += `<rect x="${r1(px0(i))}" y="${r1(py0(j))}" width="${r1(u)}" height="${r1(h)}" fill="${GROUND}"/>`
+      waist += `<rect x="${r1(px0(i) + (i % 2) * h + h / 4)}" y="${r1(py0(j) + h / 4)}" width="${r1(h / 2)}" height="${r1(h * 0.75)}" fill="${MYC}" opacity=".9"/>`
+    }
+    lid += `<g shape-rendering="crispEdges">${waist}</g>`
+  }
+  if (mood?.wilting) {
+    // Spores clinging along the gills, ready to go: at rest and at work alike.
+    const h = u / 2
+    const gills = solid.findIndex(line => line.includes('g'))
+    let clinging = ''
+    if (gills >= 0)
+      [...solid[gills]!].forEach((ch, col) => {
+        if (ch === 'g' && noise(col * 1.9) < 0.4) clinging += `<rect x="${r1(x + col * u + h / 2)}" y="${r1(y + gills * u + h / 2)}" width="${r1(h)}" height="${r1(h)}" fill="#e6d3a8"/>`
+      })
+    lid += `<g shape-rendering="crispEdges">${clinging}</g>`
+  }
+  const legs = `<g>${yOnly(script.legsA)}${draw(parts.legsA)}${thinLegs(parts.legsA)}</g><g>${yOnly(script.legsB)}${draw(parts.legsB)}${thinLegs(parts.legsB)}</g>`
   const arms = `<g>${xy(script.armL)}${draw(parts.armL)}</g><g>${xy(script.armR)}${draw(parts.armR)}</g>`
   // While a tool comes out: a still copy until it is in place, then the moving one.
   const swap = (from: string, to: string) => `<animate attributeName="opacity" calcMode="discrete" values="${from};${to}" keyTimes="0;.55" ${settled}/>`
@@ -1421,7 +1635,11 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   const tool = `${reach}<g>${fetch}${lens}</g>${held}<g>${fetch}${screen}${cog}</g>`
   // Writing: the scroll comes out (above); the quill is in the claw already.
   const inHand = pose === 'changes' ? `${arms}${tool}` : `${arms}<g>${pull}${tool}</g>`
-  return `${behindCrab}<g>${inPlace ? '' : xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g>`
+  // In the cold it shivers: a one-pixel tremble, three quick ticks every few seconds; the snow falls on, apart.
+  const shiver = loop && mood?.chill && motion !== 'searching'
+    ? `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;${r1(u)} 0;0 0;${r1(u)} 0;0 0;${r1(u)} 0;0 0" keyTimes="0;.88;.9;.92;.94;.96;.98" ${loop(mood.chill === 'cold' ? 2.8 : 3.6)}/>`
+    : ''
+  return `${behindCrab}<g>${shiver}<g>${inPlace ? '' : xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g></g>${weather}`
 }
 let lensCount = 0
 /** How long the overgrowth after a watering goes on spreading, in seconds; then it holds. */
@@ -1634,13 +1852,14 @@ type Glow = { history: { t: number; landed: string[] }[]; total: number }
 /** How long a colour takes to seep into your Myco-Pal after a landing, in ms (the creep, the fade and the glow). */
 export const SEEP_MS = 3800
 
-export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timeline: { t: number; landed: string[] }[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName, toolOut?: number, scratch?: number, inPlace = false): string {
+export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timeline: { t: number; landed: string[] }[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName, toolOut?: number, scratch?: number, inPlace = false, mood?: Mood): string {
   // Landings before now (t below 0) are still seeping in: the drawing carries on with them, nothing snaps.
   const past = timeline.filter(one => one.t < 0)
   const ahead = timeline.filter(one => one.t >= 0)
   const steps = loop ? ahead : ahead.slice(0, 1)
   // In place (in its pocket) it walks on the spot while the map's crab walks, and stops when that one lands for good.
-  const one = (landed: string[], isWalking = false, glow?: Glow) => bigCrab(x, y, u, pose, landed, loop, isWalking ? 'searching' : motion, gaze, toolOut, scratch, inPlace, glow)
+  const one = (landed: string[], isWalking = false, glow?: Glow) =>
+    `<g>${bigCrab(x, y, u, pose, landed, loop, isWalking ? 'searching' : motion, gaze, toolOut, scratch, inPlace, glow, mood)}</g>`
   // In the pocket the last landing's colour still has to creep in after the walk ends.
   const total = steps[steps.length - 1]!.t + (inPlace ? SEEP_MS : 0)
   const glowAt = (k: number): Glow | undefined => (inPlace && (k > 0 || past.length) ? { history: [...past, ...steps.slice(0, k + 1)], total } : undefined)
