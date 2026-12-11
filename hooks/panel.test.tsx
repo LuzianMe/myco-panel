@@ -540,8 +540,11 @@ test('the big crab fills spare room in a pose of each tab, painted by the notes 
   // Claude's own parts step in whole pixels; still, nothing moves.
   expect(drawBuddy('look', timeline.slice(0, 1), 400, 260, false, 'searching')!.source).toContain('calcMode="discrete" values="-10 0;0 0')
   expect(drawBuddy('look', timeline.slice(0, 1), 400, 260, true, 'searching')!.source).not.toContain('<animate')
-  // Each kind of work moves what it holds in its own way; at rest nothing turns.
-  expect(drawBuddy('links', timeline.slice(0, 1), 400, 260, false, 'shell')!.source).toContain('type="rotate"')
+  // Each kind of work moves what it holds in its own way; at rest nothing turns. The wrench turns a bolt: the handle
+  // ratchets a pixel with each push while the jaw holds on, and nothing waves about.
+  const fixing = drawBuddy('links', timeline.slice(0, 1), 400, 260, false, 'shell')!.source
+  expect(fixing).toContain('calcMode="discrete" values="0 0;10 -10" keyTimes="0.0000;0.5000"')
+  expect(fixing).not.toContain('type="rotate"')
   expect(drawBuddy('links', timeline.slice(0, 1), 400, 260, false, 'calm')!.source).not.toContain('type="rotate"')
 })
 

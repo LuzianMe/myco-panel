@@ -774,7 +774,7 @@ const FACES: Record<string, { l: Px; r: Px }> = {
 export type FaceName = keyof typeof FACES
 
 /** How the big crab moves: calm at rest, and while Claude works a pattern for what it is doing. */
-export type Motion = 'calm' | 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'water' | 'typing' | 'gear' | 'ready'
+export type Motion = 'calm' | 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'water' | 'typing' | 'gear' | 'ready' | 'strolling' | 'harvesting'
 
 /** A pattern: steps of whole pixels for the crab, frame by frame; its things held move freely. */
 type Script = {
@@ -803,6 +803,29 @@ function walking(): Script {
   return { face, walk, legsA, legsB, armL }
 }
 
+/**
+ * At rest in its pocket: a long while still (a blink, a look about), then a little stroll, three steps left, a look
+ * up, back past the middle two steps right, and home. One clock for all of it, so the view pans in step.
+ */
+function strolling(): Script {
+  const rest: [FaceName, number][] = [['open', 4.2], ['closed', 0.15], ['open', 3.4], ['left', 0.9], ['open', 2.6], ['closed', 0.15], ['open', 1.2]]
+  const resting = rest.reduce((sum, one) => sum + one[1], 0)
+  const path = [-1, -2, -3, -3, -2, -1, 0, 1, 2, 2, 1, 0]
+  const times = [0.35, 0.35, 0.35, 1.3, 0.35, 0.35, 0.35, 0.35, 0.35, 0.9, 0.35, 0.35]
+  const moving = path.map((dx, k) => dx !== (k ? path[k - 1] : 0))
+  const walk: [number, number][] = [[0, resting], ...path.map((dx, k) => [dx, times[k]!] as [number, number])]
+  const legsA: [number, number][] = [[0, resting], ...moving.map((m, k) => [m && k % 2 ? -1 : 0, times[k]!] as [number, number])]
+  const legsB: [number, number][] = [[0, resting], ...moving.map((m, k) => [m && !(k % 2) ? -1 : 0, times[k]!] as [number, number])]
+  const face: [FaceName, number][] = [
+    ...rest,
+    ...path.map((dx, k): [FaceName, number] => {
+      const next = path[k + 1] ?? 0
+      return [next > dx ? 'right' : next < dx ? 'left' : k === 3 ? 'up' : 'happy', times[k]!]
+    }),
+  ]
+  return { face, walk, legsA, legsB }
+}
+
 const SCRIPTS: Record<Motion, Script> = {
   // At rest: a look about, a blink, now and then a little hop, a wave, a tapped foot.
   calm: {
@@ -825,6 +848,16 @@ const SCRIPTS: Record<Motion, Script> = {
     body: [[0, 0, 2.6], [0, -1, 0.6]],
   },
   searching: walking(),
+  strolling: strolling(),
+  // Harvest (at work on the shell, in its pocket): the right button breaks in through the screen's floor beside it;
+  // it glances down, blinks, jumps in surprise, reaches down and picks it, eats it in three bites with its eyes shut,
+  // hops happily; the stub sinks back to a button. `HARVEST` has the times the pocket draws the mushroom to.
+  harvesting: {
+    face: [['open', 0.8], ['downRight', 0.4], ['closed', 0.1], ['downRight', 0.5], ['happy', 0.2], ['happy', 0.3], ['closed', 0.2], ['happy', 0.2], ['closed', 0.2], ['happy', 0.2], ['closed', 0.2], ['happy', 0.2], ['happy', 0.7], ['open', 1.8]],
+    body: [[0, 0, 1.2], [0, -1, 0.25], [0, 0, 0.55], [0, 0, 0.3], [0, 1, 0.2], [0, 0, 0.2], [0, 1, 0.2], [0, 0, 0.2], [0, 1, 0.2], [0, 0, 0.2], [0, -1, 0.3], [0, 0, 2.2]],
+    armR: [[0, 0, 1.7], [1, 1, 0.3], [0, -2, 0.3], [-1, -1, 1.2], [0, 0, 2.5]],
+  },
+
   // Writing: eyes on the quill, a pleased face at the end of a line, a little bounce.
   // The writing appears line by line on the scroll, then rolls up to clear the page; a pleased hop.
   editing: {
@@ -867,15 +900,15 @@ const SCRIPTS: Record<Motion, Script> = {
  * notes it has landed on, oldest first, place by place as the small crab is. With `loop` it moves to
  * `motion`'s pattern: its own body, eyes, arms and legs in whole pixels, the things it holds freely.
  */
-export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: string[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName, toolOut?: number, scratch?: number): string {
+export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: string[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName, toolOut?: number, scratch?: number, inPlace = false, glow?: Glow): string {
   // Now and then at rest (`scratch` seconds ago) it lifts its cap and scratches the brain under it, eyes shut happy.
   const scratching = loop !== undefined && scratch !== undefined && scratch >= 0 && scratch < SCRATCH_S && (pose === 'idle' || pose === 'think')
-  const p = soaked(landed)
-  const colors: Record<string, string> = {
+  const colorsOf = (p: Palette): Record<string, string> => ({
     c: p.cap, d: shade(p.cap, -0.22), w: p.spot, g: p.gill, b: p.body,
     e: GROUND, l: startPalette().legs[0], p: CREAM, i: '#8d94a8', t: startPalette().gill, m: '#c3c9da', h: '#ffffff', q: CREAM,
     1: p.speck, 5: p.legs[0], 6: p.legs[1], 7: p.legs[2], 8: p.legs[3], a: p.armL, r: p.armR, A: p.armL, R: p.armR,
-  }
+  })
+  const colors = colorsOf(soaked(landed))
   const keys = Object.keys(colors)
   const palette = [GROUND, ...keys.map(k => colors[k]!)]
   const code = (ch: string) => keys.indexOf(ch) + 1
@@ -928,10 +961,73 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   for (const key of parts.grip.bits.keys()) parts.reach.ground.delete(key)
   for (const key of parts.reach.bits.keys()) parts.grip.ground.delete(key)
   for (const one of [parts.legsA, parts.legsB, parts.armL, parts.armR]) for (const key of one.bits.keys()) parts.body.ground.delete(key)
-  const draw = (one: Part) => (one.bits.size ? paint(new Map([...one.ground, ...one.bits]), palette, x - u, y - u, u) : '')
+  // A colour just soaked up creeps over its part from the pixel nearest the ground, each ring of the old colour
+  // fading out over the new one so it seeps into the skin, then a soft glow swells and fades: you see a leg or the cap catch.
+  const infect = (() => {
+    if (!glow || !loop || glow.history.length < 2) return (_: Part) => ''
+    const RINGS = 5
+    const CREEP = 1400
+    const FADE = 1300
+    const LONG = CREEP + FADE + 1000
+    // Each colour fades in from when it was soaked up, carried on across later landings until it is done.
+    const looks = glow.history.map(one => colorsOf(soaked(one.landed)))
+    const now = glow.history[glow.history.length - 1]!.t
+    const fresh = new Map<number, { old: string; start: number }>()
+    for (const k of keys) {
+      for (let j = looks.length - 1; j > 0; j--) {
+        if (looks[j]![k] === looks[j - 1]![k]) continue
+        if (glow.history[j]!.t + LONG > now) fresh.set(code(k), { old: looks[j - 1]![k]!, start: glow.history[j]!.t })
+        break
+      }
+    }
+    if (!fresh.size) return (_: Part) => ''
+    const all = Object.values(parts).flatMap(one => [...one.bits].filter(([, c]) => fresh.has(c)))
+    // One seed per colour: its lowest pixel; the rings run out from there.
+    const seeds = new Map<number, [number, number, number]>()
+    for (const [key, c] of all) {
+      const [i, j] = [key % 4096, Math.floor(key / 4096)]
+      const seed = seeds.get(c)
+      if (!seed || j > seed[1]) seeds.set(c, [i, j, 0])
+    }
+    for (const [key, c] of all) {
+      const seed = seeds.get(c)!
+      seed[2] = Math.max(seed[2], Math.hypot(key % 4096 - seed[0], Math.floor(key / 4096) - seed[1]))
+    }
+    const at = (ms: number) => Math.min(1, Math.max(0, ms / glow.total)).toFixed(4)
+    const dur = `dur="${r1(glow.total / 1000)}s" fill="freeze"`
+    // A smooth animation's times must run from 0 to exactly 1, or the browser drops it: hold the last value to the end.
+    const smooth = (points: [number, number][]) => {
+      const all = [...points.map(([ms, v]) => [Number(at(ms)), v] as [number, number]), [1, points[points.length - 1]![1]] as [number, number]]
+      const kept = all.filter((one, k) => k === 0 || one[0] > all[k - 1]![0] || k === all.length - 1).filter((one, k, list) => k === list.length - 1 || one[0] < list[k + 1]![0] || k === 0)
+      return `values="${kept.map(one => one[1]).join(';')}" keyTimes="${kept.map(one => one[0].toFixed(4)).join(';')}"`
+    }
+    const oldPalette = [GROUND, ...keys.map(k => fresh.get(code(k))?.old ?? GROUND)]
+    return (one: Part) => {
+      let out = ''
+      for (const [c, { start }] of fresh) {
+        const mine = [...one.bits].filter(([, cc]) => cc === c)
+        if (!mine.length) continue
+        const seed = seeds.get(c)!
+        for (let ring = 0; ring < RINGS; ring++) {
+          const bits: Bits = new Map()
+          for (const [key] of mine) {
+            const d = Math.hypot(key % 4096 - seed[0], Math.floor(key / 4096) - seed[1]) / (seed[2] || 1)
+            if (Math.min(RINGS - 1, Math.floor(d * RINGS)) === ring) bits.set(key, c)
+          }
+          const from = start + (ring * CREEP) / RINGS
+          if (bits.size) out += `<g><animate attributeName="opacity" ${smooth([[0, 1], [from, 1], [from + FADE, 0]])} ${dur}/>${paint(bits, oldPalette, x - u, y - u, u)}</g>`
+        }
+        const lit: Bits = new Map(mine.map(([key]) => [key, 0]))
+        const f = start + CREEP + FADE - 500
+        out += `<g opacity="0"><animate attributeName="opacity" ${smooth([[0, 0], [f, 0], [f + 400, 0.5], [f + 1000, 0]])} ${dur}/>${paint(lit, ['#fff6e0'], x - u, y - u, u)}</g>`
+      }
+      return out
+    }
+  })()
+  const draw = (one: Part) => (one.bits.size ? paint(new Map([...one.ground, ...one.bits]), palette, x - u, y - u, u) + infect(one) : '')
   // Without its dark edge: a tool on its way out crosses the body, and an edge there draws a ring over the face.
   const bare = (one: Part) => (one.bits.size ? paint(new Map(one.bits), palette, x - u, y - u, u) : '')
-  const script = SCRIPTS[motion]
+  const script = SCRIPTS[scratching && motion === 'strolling' ? 'calm' : motion]
   const ease = '.45 0 .55 1'
 
   // Whole-pixel steps, frame by frame, all starting together so they keep in step.
@@ -1164,7 +1260,7 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
         `<g visibility="hidden">${piece(0.5)}${show(0.16, 0.22)}</g>`
       )
     }
-    if (loop) screen += finger(8, p.armL, 0.08) + finger(22, p.armR, 0.58)
+    if (loop) screen += finger(8, colors.a!, 0.08) + finger(22, colors.r!, 0.58)
   }
   // The gear: its teeth square on and turned an eighth, in turn, so it spins in whole pixels.
   let cog = ''
@@ -1215,7 +1311,13 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     // A scratch shows the same insides: that is the brain it scratches.
     const across = cols[9] ?? []
     const l = Math.min(...across)
-    GORE.forEach((line, k) => [...(isLeft ? [...line].reverse().join('') : line)].forEach((ch, i) => set(inside, l + i + 1, 10 - GORE.length + k + 1, Number(ch))))
+    // Only under the closed cap: at its rounded corners a pixel of the insides would show beside the hinge.
+    GORE.forEach((line, k) =>
+      [...(isLeft ? [...line].reverse().join('') : line)].forEach((ch, i) => {
+        const j = 10 - GORE.length + k
+        if (isCap(j, l + i) || solid[j]?.[l + i] === 'b' || j >= 9) set(inside, l + i + 1, j + 1, Number(ch))
+      }),
+    )
     // A vault lid, hinged at the cap's left edge: each column lifts by its distance from the hinge, in whole
     // pixels, so it tilts open on the side the tool comes out, a stage at a time.
     const [hinge, far] = [Math.min(...across), Math.max(...across)]
@@ -1311,14 +1413,21 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     const tuck = part()
     for (const row of [12, 13, 14]) put(tuck, 21, row, 'b')
     for (const key of parts.body.bits.keys()) tuck.ground.delete(key)
-    const crank = steps([[px(0, 0), 0.25], [px(1, 0), 0.25], [px(1, 1), 0.25], [px(0, 1), 0.25]])
-    return `<g>${xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${arms}${lens}${sideHeld}<g>${pull}${still(reach + `<g>${fetch}${bare(parts.held)}</g>`)}${moving(`<g>${crank}${draw(tuck)}${reach}${held}</g>`)}</g>${lid}</g>${around}</g>`
+    // Fixing, not waving: the jaw holds on and stays put while the arm pumps the handle with each push of the body,
+    // a ratchet turning a bolt.
+    const jaw = part()
+    const handle = part()
+    for (const [key, c] of parts.held.bits) (Math.floor(key / 4096) <= 7 ? jaw : handle).bits.set(key, c)
+    for (const [key, c] of parts.held.ground) (Math.floor(key / 4096) <= 7 ? jaw : handle).ground.set(key, c)
+    // The body bobs down a pixel on the push; the handle goes up a pixel against it, so it only tilts and stays on the jaw.
+    const crank = steps([[px(0, 0), 0.5], [px(1, -1), 0.5]])
+    return `<g>${inPlace ? '' : xOnly(script.walk)}${legs}${moving(draw(jaw))}<g>${xy(script.body)}${body}${gore}${arms}${lens}${sideHeld}<g>${pull}${still(reach + `<g>${fetch}${bare(parts.held)}</g>`)}${moving(`<g>${crank}${draw(tuck)}${reach}${draw(handle)}</g>`)}</g>${lid}</g>${around}</g>`
   }
   // The legs stay on the ground; the body, with its arms and what it holds, steps above them.
   const tool = `${reach}<g>${fetch}${lens}</g>${held}<g>${fetch}${screen}${cog}</g>`
   // Writing: the scroll comes out (above); the quill is in the claw already.
   const inHand = pose === 'changes' ? `${arms}${tool}` : `${arms}<g>${pull}${tool}</g>`
-  return `<g>${xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g>`
+  return `<g>${inPlace ? '' : xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g>`
 }
 let lensCount = 0
 /** One round of watering, in seconds: the can tips, the drops fall, the little mushroom comes up. */
@@ -1381,11 +1490,16 @@ export function bigCrabLooks(x: number, y: number, u: number, pose: Pose, landed
  * The big crab through a walk still to come: a crab for each landing, shown from it on, so the
  * splotches come one by one with no new drawing. `timeline[0]` is now, at `t` 0 (milliseconds).
  */
-export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timeline: { t: number; landed: string[] }[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName, toolOut?: number, scratch?: number): string {
+/** The walk so far (each landing's time and colours), in a walk of `total` ms: for the colours still fading in. */
+type Glow = { history: { t: number; landed: string[] }[]; total: number }
+
+export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timeline: { t: number; landed: string[] }[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName, toolOut?: number, scratch?: number, inPlace = false): string {
   const steps = loop ? timeline : timeline.slice(0, 1)
-  const one = (landed: string[]) => bigCrab(x, y, u, pose, landed, loop, motion, gaze, toolOut, scratch)
+  // In place (in its pocket) it walks on the spot while the map's crab walks, and stops when that one lands for good.
+  const one = (landed: string[], isWalking = false, glow?: Glow) => bigCrab(x, y, u, pose, landed, loop, isWalking ? 'searching' : motion, gaze, toolOut, scratch, inPlace, glow)
   if (steps.length === 1) return one(steps[0]!.landed)
-  const total = steps[steps.length - 1]!.t
+  // In the pocket the last landing's colour still has to creep in after the walk ends.
+  const total = steps[steps.length - 1]!.t + (inPlace ? 3800 : 0)
   const at = (t: number) => (t / total).toFixed(4)
   return steps
     .map((step, k) => {
@@ -1396,10 +1510,16 @@ export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timelin
           : next
             ? `values="0;1;0" keyTimes="0;${at(step.t)};${at(next.t)}"`
             : `values="0;1" keyTimes="0;${at(step.t)}"`
-      return `<g opacity="${k === 0 ? 1 : 0}"><animate attributeName="opacity" calcMode="discrete" ${show} dur="${r1(total / 1000)}s" fill="freeze"/>${one(step.landed)}</g>`
+      return `<g opacity="${k === 0 ? 1 : 0}"><animate attributeName="opacity" calcMode="discrete" ${show} dur="${r1(total / 1000)}s" fill="freeze"/>${one(step.landed, inPlace && next !== undefined, inPlace && k > 0 ? { history: steps.slice(0, k + 1), total } : undefined)}</g>`
     })
     .join('')
 }
+
+/** The harvest's beats, in seconds of its loop: the button breaks in, is picked, eaten in bites; the stub sinks back. */
+export const HARVEST = { loop: 6, grown: 0.8, picked: 1.9, toMouth: 2.3, bites: [2.5, 2.8, 3.1], sinks: 3.6, sunk: 4.4 } as const
+
+/** The sideways steps of a motion's walk, in crab pixels and seconds, if it has one. */
+export const walkOf = (motion: Motion): [number, number][] | undefined => SCRIPTS[motion]?.walk
 
 /** Rows of the pocket's shell above the screen (a mushroom sprouts from its top edge), and below it (the buttons). */
 const POCKET_TOP = 9
@@ -1423,7 +1543,13 @@ export function pocket(
   sw: number,
   sh: number,
   d: number,
-): { svg: string; screen: { x: number; y: number }; button: { x: number; y: number; w: number; h: number } } {
+  loose = false,
+): {
+  svg: string
+  screen: { x: number; y: number }
+  button: { x: number; y: number; w: number; h: number }
+  side?: { svg: string; pivot: { x: number; y: number }; top: { x: number; y: number } }
+} {
   const { cols, rows } = pocketSize(sw, sh)
   const shellTop = 4
   // 0 edge, 1 sponge, 2 pore, 3 lit edge, 4 shade and bezel, 5 screen, 6 hyphae, 7 cap, 8 spot, 9 stem
@@ -1458,7 +1584,8 @@ export function pocket(
     }
   for (let i = sx + 1; i < sx + sw - 1; i++) set(bits, i, sy + sh - 1, 6)
   // A mushroom cap of `half` either side of column `c`, its top at row `top`, with a stem below and a dark rim.
-  const mushroom = (c: number, top: number, half: number, stem: number) => {
+  const mushroom = (c: number, top: number, half: number, stem: number, bits_ = bits) => {
+    const set_ = (i: number, j: number, code: number) => set(bits_, i, j, code)
     const cap: [number, number][] = []
     for (let i = c - half + 1; i <= c + half - 1; i++) cap.push([i, top])
     for (let i = c - half; i <= c + half; i++) cap.push([i, top + 1])
@@ -1467,18 +1594,20 @@ export function pocket(
     const inside = new Set(all.map(([i, j]) => j * WIDE + i))
     for (const [i, j] of all)
       for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const)
-        if (!inside.has((j + dj) * WIDE + i + di) && !(dj === 1 && j >= top + 1 + stem)) set(bits, i + di, j + dj, 0)
-    for (const [i, j] of cap) set(bits, i, j, 7)
-    set(bits, c - (half > 1 ? 1 : 0), top, 8)
-    if (half > 2) set(bits, c + 1, top + 1, 8)
-    for (let k = 0; k < stem; k++) set(bits, c, top + 2 + k, 9)
+        if (!inside.has((j + dj) * WIDE + i + di) && !(dj === 1 && j >= top + 1 + stem)) set_(i + di, j + dj, 0)
+    for (const [i, j] of cap) set_(i, j, 7)
+    set_(c - (half > 1 ? 1 : 0), top, 8)
+    if (half > 2) set_(c + 1, top + 1, 8)
+    for (let k = 0; k < stem; k++) set_(c, top + 2 + k, 9)
   }
   // The buttons: three caps under the screen, the middle one bigger.
   const mid = Math.floor(cols / 2)
   const by = sy + sh + 4
   mushroom(mid - 10, by + 1, 3, 2)
   mushroom(mid, by, 4, 3)
-  mushroom(mid + 10, by + 1, 3, 2)
+  // Loose (the funguy is fixing it): the right one apart, to wobble on its stem.
+  const sideBits: Bits = new Map()
+  mushroom(mid + 10, by + 1, 3, 2, loose ? sideBits : bits)
   // A little mushroom sprouting from the shell's top, toward the right, and a smaller one beside it.
   mushroom(cols - 10, shellTop - 4, 3, 2)
   mushroom(cols - 16, shellTop - 3, 2, 1)
@@ -1487,5 +1616,12 @@ export function pocket(
     screen: { x: x + sx * d, y: y + sy * d },
     // The big middle button, its rim included.
     button: { x: x + (mid - 5) * d, y: y + (by - 1) * d, w: 11 * d, h: 7 * d },
+    side: loose
+      ? {
+          svg: paint(sideBits, colors, x, y, d),
+          pivot: { x: x + (mid + 10.5) * d, y: y + (by + 5) * d },
+          top: { x: x + (mid + 10.5) * d, y: y + (by + 1) * d },
+        }
+      : undefined,
   }
 }

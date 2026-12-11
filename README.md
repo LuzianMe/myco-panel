@@ -48,8 +48,13 @@ gear and more), each one got out from under its cap. Now and then, at rest, it d
 
 On the map your Myco-Pal lives in a **pocket**: a rounded sponge shell in the map's colors, two mushrooms sprouting from
 its top, three mushroom-cap buttons under its screen. Behind it on the screen is the map around where the small crab
-stands, magnified and out of focus in big soft pixels, so it moves with the walk. Press the big middle button and it
-waves. Under the pocket, how long you have been together this session. There may be other things to find.
+stands, magnified and out of focus in big soft pixels. Your Myco-Pal moves in whole pixels; everything around it moves
+smoothly. When it walks it stays in the middle and the view glides past: against its steps when it searches or strolls
+about at rest, along the small crab's route after a turn. The colors it picks up on the walk seep into its legs, arms
+and cap from the ground up. When it gets the laptop out, the camera pushes in and pulls back wide, and more of the map
+comes into view. While Claude runs commands, one of the buttons sometimes breaks in through the floor beside it.
+Press the big middle button and it waves. Under the pocket, how long you have been together this session. There may
+be other things to find.
 
 ## You need
 - Claude Code 2.1.337 or later (picture buttons, scrolling lists, note links).
