@@ -26,7 +26,7 @@ import {
   isAtLeast,
 } from './notes'
 import { cells } from './cells'
-import { mapButton, mapCrab, SOFT, type UsagePart, areasOf, cut, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
+import { drawPocket, mapButton, mapCrab, SOFT, type UsagePart, areasOf, cut, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
 import { SCRATCH_S, canSpell, type Clock, type Pose } from './pixel'
 import { changePages, drawBuddy, drawPalName, drawIcon, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
@@ -95,7 +95,6 @@ const toolFor = (current: Activity, now: number): Activity => {
   atWork = { tool: others[Math.floor(Math.random() * others.length)]!, since: now }
   return atWork.tool
 }
-const DEMO_MS = 4_000
 // At rest, now and then (one to five minutes apart, at random) the funguy scratches its brain under the cap.
 const SCRATCH_GAP_MS = [60_000, 300_000] as const
 let isScratchPlanned = false
@@ -184,8 +183,40 @@ async function namePal($: EngineInterface, given: string) {
   await update($, palAtom, () => palName)
 }
 
-/** A click on the funguy (on the map or under the tabs): five close together and it scratches its brain. */
+/** The demo's animations, in order: one plays (and replays) till the pal is clicked. */
+const DEMO: Activity[] = ['thinking', 'reading', 'searching', 'editing', 'shell', 'water', 'typing', 'gear']
+/** The watering is told once, and outside the demo a tool is out about 10 s (`AT_WORK_MS`): the demo starts it over
+ * after 12 s, so it shows what a real one shows. The rest loop by themselves. */
+const DEMO_ONCE_MS: Partial<Record<Activity, number>> = { water: 12_000 }
+let demoAt = 0
+const DEMO_NAMES: Record<Activity, string> = { thinking: 'thinking', reading: 'reading', searching: 'searching', editing: 'writing', shell: 'harvest', water: 'watering', typing: 'laptop', gear: 'gear' }
+let demoRun = 0
+/** Shows the demo's current animation from its start, and starts it over each time it ends. */
+async function demoShow($: EngineInterface) {
+  const run = ++demoRun
+  const tool = DEMO[demoAt % DEMO.length]!
+  const play = async () => {
+    if (!isDemo || run !== demoRun) return
+    const at = await $.clock.now()
+    if (AT_WORK.includes(tool)) atWork = { tool, since: at }
+    takenOutAt = at
+    await update($, runningAtom, () => true)
+    await update($, activityAtom, () => tool)
+    await update($, settledAtom, k => k + 1)
+    const once = DEMO_ONCE_MS[tool]
+    if (once) $.clock.after(once, () => void play())
+  }
+  await play()
+}
+
+/** A click on the funguy (on the map or under the tabs): five close together and it scratches its brain. In the
+ * demo, a click shows the next animation instead. */
 async function pokeFunguy($: EngineInterface) {
+  if (isDemo) {
+    demoAt++
+    await demoShow($)
+    return
+  }
   const at = await $.clock.now()
   clicks = [...clicks.filter(t => at - t < 2500), at]
   if (clicks.length >= 5) {
@@ -219,6 +250,8 @@ const typingAtom = atom({ plugin: 'myco-panel', key: 'typing' } as const, -1, { 
 
 /** A desktop pane's cell, in CSS pixels, as measured on a screenshot: only the drawing's shape depends on it. */
 const ROW_PX = 20
+/** Room under the map that the row count leaves unused in the app; given back to the map. */
+const MAP_SPARE_PX = 8
 const COLUMN_PX = 8
 let lastSize = 'not drawn yet'
 /** How many of a turn's notes the crab walks to, and how long after the turn it sets off (the refresh lands first). */
@@ -605,21 +638,9 @@ export const register: Register = (on, options) => {
         await update($, activityAtom, () => 'thinking')
         return { text: 'MyCo-Panel demo: off.' }
       }
-      const step = async () => {
-        if (!isDemo) return
-        // Any pose that holds something, never the one before.
-        const before = await read($, activityAtom)
-        const others = TAKES_OUT.filter(one => one !== before)
-        const tool = others[Math.floor(Math.random() * others.length)]!
-        const at = await $.clock.now()
-        if (AT_WORK.includes(tool)) atWork = { tool, since: at }
-        takenOutAt = at
-        await update($, runningAtom, () => true)
-        await update($, activityAtom, () => tool)
-        $.clock.after(DEMO_MS, () => void step())
-      }
-      await step()
-      return { text: 'MyCo-Panel demo: on, something new out from under the cap every few seconds. Run /myco-panel demo again to stop.' }
+      demoAt = 0
+      await demoShow($)
+      return { text: `MyCo-Panel demo: on. ${palName} shows each animation in turn, over and over, till you click ${palName} for the next: ${DEMO.map(one => DEMO_NAMES[one]).join(', ')}. Run /myco-panel demo again to stop.` }
     }
     const map = /^map(?:\s+(\S+))?$/.exec(wanted)
     if (map) {
@@ -894,8 +915,9 @@ export const register: Register = (on, options) => {
     const tabRows = isTerminal && cellsFor(tabNames) > columns ? 2 : 1
     lastSize = `${columns} columns, ${rows} rows, ${e.props.placement}, on ${e.surface}`
 
-    // A little less than the pane, so nothing is cut at the right edge.
-    const width = Math.floor(columns * COLUMN_PX - 24)
+    // Measured in the app (2026-12-11, 39 columns): the pane's content is about 20 px wider than its columns say,
+    // and 24 px less left a strip empty at the right; a little more than the columns still leaves a margin.
+    const width = Math.floor(columns * COLUMN_PX + 4)
     // The terminal has no Svg element: it keeps the text alone.
     let colony = null
     let usageLine: UsagePart[] = []
@@ -906,12 +928,16 @@ export const register: Register = (on, options) => {
       // Never taller than the pane, so nothing needs scrolling: the tabs take two rows, a problem line one more.
       // A narrow pane wraps the tabs onto a second line: about 8 px a letter and 34 more for each tab's padding and
       // gap, then the refresh button.
-      const tabsPx = Object.values(tabNames).reduce((sum, one) => sum + one.length * 8 + 34, 0) + 34
+      // Measured in the app (2026-12-11): five tabs (Map, Tools, Look 0, Used, Log) took about 280 px, about 7 px a
+      // letter and 26 a tab; the old 8 and 34 had them wrap at 39 columns when they did not, and the map lost two rows.
+      const tabsPx = Object.values(tabNames).reduce((sum, one) => sum + one.length * 7 + 26, 0) + 34
       const wrapped = tabsPx > width + 24 ? 2 : 0
       await read($, usageTickAtom)
       const usage = await $.session.usage().catch(() => undefined)
       usageLine = usageParts(usage?.rateLimits ?? [], now, endedAt, isRunning)
-      const height = Math.max(160, (rows - (status?.problem ? 3 : 2) - wrapped) * ROW_PX - 8)
+      // Measured in the app (2026-12-11, 39 columns, 44 rows): about 50 px were left empty under the map, so it
+      // gets part of that back (`MAP_SPARE_PX`); 40 and 20 made the pane scroll.
+      const height = Math.max(160, (rows - (status?.problem ? 3 : 2) - wrapped) * ROW_PX - 8 + MAP_SPARE_PX)
       const steps = await read($, crabAtom)
       await read($, settledAtom)
       // Once the walk has ended, one more drawing with the crab at rest: if the app shows a drawing
@@ -1359,8 +1385,47 @@ export const register: Register = (on, options) => {
           : view
       // A scratch under the cap is done in the plain pose, its right claw free.
       const scratch = scratchAt(await read($, scratchAtom), now, isRunning)
-      const sheet = drawBuddy(scratch !== undefined ? 'idle' : pose, timeline, Math.min(width, 720), Math.min(360, rows * ROW_PX - taken), isStill, isRunning ? activity : 'calm', isRunning ? toolOutAt(activity, now) : undefined, scratch)
       const Client = e.surface === 'desktop' ? $.ui.resolve(e).Client : undefined
+      // Tools: your Myco-Pal in its pocket, as on the map, as big as the room left takes; a press on the pocket's
+      // button waves, a click on the pal pokes it (and in the demo, shows the next animation).
+      const room = rows * ROW_PX - taken
+      // The Tools estimate above is cautious (spare rows so nothing scrolls); measured in the app (2026-12-11) about
+      // 140 px were left unused under the pocket, so it gets most of that back.
+      const pocketRoom = room + (view === 'links' ? 110 : 0)
+      const pocketWidth = Math.min(width, 720)
+      if (view === 'links' && graph && pocketRoom >= 160) {
+        await read($, waveAtom)
+        const typing = await read($, typingAtom)
+        const isReady = (await read($, readyAtom)) || now - wavedAt < WAVE_MS
+        const home = drawPocket(graph, {
+          steps, used: [], trail: [], isRunning, activity: isRunning ? activity : undefined,
+          toolOut: isRunning ? toolOutAt(activity, now) : undefined, scratch, isStill, width: pocketWidth, height: pocketRoom, now,
+          label: path => path, title: '', notes: undefined, checkedAt: '', toLookAt: undefined, ask: '',
+          typing: typing >= 0 && !isRunning ? typing / 6 : undefined, isReady,
+        })
+        const spot = (b: { x: number; y: number; w: number; h: number }) => ({
+          top: Math.max(0, Math.min(Math.round(b.y / ROW_PX), Math.floor(home.height / ROW_PX) - 1)), left: Math.round(b.x / COLUMN_PX),
+          width: Math.max(1, Math.round(b.w / COLUMN_PX)), height: Math.max(1, Math.min(Math.round(b.h / ROW_PX), Math.floor(home.height / ROW_PX))),
+        })
+        const crabSpot = home.crab ? spot(home.crab) : undefined
+        const buttonSpot = home.button ? spot(home.button) : undefined
+        buddy = (
+          <Box position="relative">
+            <Svg width={pocketWidth} height={home.height} source={home.source} alt={`${palName} in its pocket`} />
+            {Client && crabSpot ? (
+              <Box key="pocket-pal" position="absolute" top={crabSpot.top} left={crabSpot.left}>
+                <Client key="funguy" module="./poke.tsx" width={crabSpot.width} height={crabSpot.height} />
+              </Box>
+            ) : null}
+            {Client && buttonSpot ? (
+              <Box key="pocket-press" position="absolute" top={buttonSpot.top} left={buttonSpot.left}>
+                <Client key="pocket-button" module="./wave.tsx" width={buttonSpot.width} height={buttonSpot.height} />
+              </Box>
+            ) : null}
+          </Box>
+        )
+      }
+      const sheet = buddy ? undefined : drawBuddy(scratch !== undefined ? 'idle' : pose, timeline, Math.min(width, 720), Math.min(360, room), isStill, isRunning ? activity : 'calm', isRunning ? toolOutAt(activity, now) : undefined, scratch)
       if (sheet)
         buddy = (
           <Box position="relative">

@@ -18,7 +18,7 @@ repositories. It is a separate add-on: Myco Notes stays agent-neutral and does n
 | Tab | What is there |
 |---|---|
 | **Map** | Four sections. The **map**: one mycelium strand per area of your notes (`area:` in a note's header, else its folder), with the best-linked and used notes on it. **Notes**: the note in use, what you asked and the step behind it, earlier notes fading with age, and the counts. **Changes**: whether the notes are committed and the latest commits. Your **Myco-Pal**, the big crab, in its pocket: your co-pal while Claude works. Beside the title, your Myco-Pal's name with a tag that changes daily ("w/", "ft.", "starring"…), or "via MYCO-PANEL" when it has none. Under the title, your plan's **5H** and **7D** limits (how much is used and when each resets) and whether the prompt **cache** is hot, warm (with the time it stays warm) or cold; amber when a limit is at 80% or the cache has gone cold. |
-| **Tools** | Your Myco-Pal's name in pixel letters, with **Edit** to rename it and pick how it goes by (she, he, they or it). Buttons for the upkeep of the notes (update, review, audit, sort inbox, health check, wrap up), each putting a request in your message box for you to send; links to your served notes map, if you give its address. |
+| **Tools** | Your Myco-Pal's name in pixel letters, with **Edit** to rename it and pick how it goes by (she, he, they or it). Buttons for the upkeep of the notes (update, review, audit, sort inbox, health check, wrap up), each putting a request in your message box for you to send; links to your served notes map, if you give its address. Under them, your Myco-Pal in its pocket, as big as the room left allows. |
 | **To look at** | Uncommitted notes, a missing sync-log line, passed follow-up and review dates, missing references, other lint warnings, unsorted inbox entries. **Fix these…** puts a request in your message box. Nothing is sent until you send it. |
 | **Used** | The notes this session read, edited or searched, grouped under the request they served. |
 | **Changes** | The last 40 commits with their age. |
@@ -50,9 +50,12 @@ On the map your Myco-Pal lives in a **pocket**: a rounded sponge shell in the ma
 its top, three mushroom-cap buttons under its screen. Behind it on the screen is the map around where the small crab
 stands, magnified and out of focus in big soft pixels. Your Myco-Pal moves in whole pixels; everything around it moves
 smoothly. When it walks it stays in the middle and the view glides past: against its steps when it searches or strolls
-about at rest, along the small crab's route after a turn. The colors it picks up on the walk seep into its legs, arms
-and cap from the ground up. When it gets the laptop out, the camera pushes in and pulls back wide, and more of the map
-comes into view. While Claude runs commands, one of the buttons sometimes breaks in through the floor beside it.
+about at rest, along the small crab's route after a turn; the floor under its feet keeps pace while the map behind,
+farther off, slides slower. The colors it picks up on the walk seep into its legs, arms
+and cap from the ground up. At the laptop its screen's light scrolls up its face. A watering wakes the mycelium: fine
+pixel hyphae speed out from where the drops land, forking, past the screen and over the pocket's frame, with a few
+small mushrooms coming up. While Claude runs commands, one of the buttons sometimes breaks in through the floor beside
+it on a pixel stem, and your Myco-Pal picks it and eats it in three bites.
 Press the big middle button and it waves. Under the pocket, how long you have been together this session. There may
 be other things to find.
 
@@ -113,7 +116,7 @@ the notes of the turn in order under it. The other tabs show as text. Your termi
 | `/myco-panel map URL` | Saves where your notes map is served. Without a URL, forgets it. |
 | `/myco-panel name NAME` | Names your Myco-Pal (it's yours: call it what you like); the Tools tab has the same name field. `name` alone says its name; `name -` goes back to Myco-Pal. |
 | `/myco-panel pronoun she` | How Claude's working line calls your named Myco-Pal between its names ("Clawdyn is reading…", then "She's searching…"): she, he, they (the default) or it; also under Edit on the Tools tab. |
-| `/myco-panel demo` | Your Myco-Pal works with a new tool every few seconds, to watch without a turn. Run again to stop. |
+| `/myco-panel demo` | Your Myco-Pal shows each animation in turn, over and over, till you click it for the next: thinking, reading, searching, writing, harvest, watering, laptop, gear. Run again to stop. |
 | `/myco-panel size` | Says the pane size last drawn, for bug reports. |
 
 | Option | Default | Does |

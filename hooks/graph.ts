@@ -2,7 +2,7 @@
 import type { Graph, GraphNote, Used } from '../types'
 import {
   BIG, GAZES, bigCrabLooks, bigCrabWalk, eyesAt, CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, type Palette, rooted, settling, shade, spell,
-  spellWidth, sponge, trace, type Bits, type Motion, pocket, pocketSize, walkOf, noise, HARVEST,
+  spellWidth, sponge, trace, type Bits, type Motion, pocket, pocketSize, walkOf, noise, HARVEST, overgrowth, TOOL_OUT_S,
 } from './pixel'
 
 export const PALETTE = ['#a6ec6c', '#3fd6b8', '#ff9a3c', '#c79bff', '#ff6f86', '#e8df7a', '#5ec8ff', '#f27fd0']
@@ -456,10 +456,13 @@ const doingMotion = (scene: Scene): Motion => (scene.isRunning && scene.activity
 /** The pocket's big button in the latest map drawing, in pane pixels: a click there makes your Myco-Pal wave. */
 export let mapButton: { left: number; top: number; width: number; height: number } | undefined
 
+/** The pocket's outline in the latest drawing of it, in screen pixels. */
+let lastPocket: Box | undefined
+
 export let mapCrab: { left: number; top: number; width: number; height: number } | undefined
 
 /** The big crab at rest, in idle, standing on the floor of `area`: at its right, or in the middle. */
-function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middle' = 'right'): string {
+function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middle' = 'right', most = 10, spill = 0): string {
   // The map is drawn zoomed; the crab is drawn in screen pixels, so each of its pixels covers whole ones and no seam
   // shows between its parts.
   const k = scene.width / Math.round(scene.width / ZOOM)
@@ -469,7 +472,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   // It lives in its pocket: the pocket's pixels are half the crab's, its screen the crab's canvas and a pixel round.
   // Room under the pocket for the time together; at the smallest size it is left out.
   const sized = (under: number) =>
-    Math.min(10, Math.floor(Math.min((box.w - 4) / (BIG.cols + POCKET_U.cols), (box.h - 8 - under) / (BIG.rows + POCKET_U.rows))))
+    Math.min(most, Math.floor(Math.min((box.w - 4) / (BIG.cols + POCKET_U.cols), (box.h - 8 - under) / (BIG.rows + POCKET_U.rows))))
   const roomy = scene.together !== undefined && sized(TOGETHER_H * k) >= 4
   const under = roomy ? TOGETHER_H * k : 0
   const u = sized(under)
@@ -490,7 +493,10 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   const loopIn = scene.isStill ? undefined : (seconds: number) => `begin="-${n((scene.now / 1000) % seconds)}s" dur="${seconds}s" repeatCount="indefinite"`
   const route = canPan && !scene.isStill && backdrop?.route ? backdrop.route : undefined
   const pxPer = k * BEHIND_ZOOM
-  let pan = ''
+  // The view in two layers that slide at different rates: the floor under its feet is near and keeps pace with its
+  // steps; the map behind is far, so it slides only part as far (parallax). `pan(f)` is the slide at rate `f`.
+  const FAR = 0.4
+  let pan = (_f: number) => ''
   let pad = { l: 3, r: 3, t: 1, b: 1 }
   // At rest with nothing to walk and nobody typing to it, now and then it strolls a few steps in its pocket.
   const strolls = !scene.isRunning && scene.isReady !== true && scene.typing === undefined && !route
@@ -516,7 +522,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     pad = { l: Math.min(80, most(one => one.dx)), r: Math.min(80, most(one => -one.dx)), t: Math.min(40, most(one => one.dy)), b: Math.min(40, most(one => -one.dy)) }
     // Smooth, not in steps: only the crab moves in whole pixels, so everything round it glides.
     if (frames[frames.length - 1]!.t < total) frames.push({ t: total, dx: 0, dy: 0 })
-    pan = `<animateTransform attributeName="transform" type="translate" values="${frames.map(one => `${one.dx} ${one.dy}`).join(';')}" keyTimes="${frames.map(one => (total ? Math.min(1, one.t / total) : 0).toFixed(4)).join(';')}" dur="${n(total / 1000)}s" fill="freeze"/>`
+    pan = f => `<animateTransform attributeName="transform" type="translate" values="${frames.map(one => `${n(one.dx * f)} ${n(one.dy * f)}`).join(';')}" keyTimes="${frames.map(one => (total ? Math.min(1, one.t / total) : 0).toFixed(4)).join(';')}" dur="${n(total / 1000)}s" fill="freeze"/>`
   } else if (loopIn) {
     const steps = walkOf(motionHere)
     if (steps && steps.length > 1) {
@@ -536,7 +542,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
       const far = Math.ceil(Math.max(...keys.map(one => Math.abs(one[1]))) / b) + 2
       pad = { ...pad, l: Math.max(pad.l, far), r: Math.max(pad.r, far) }
       const ease = keys.slice(1).map(() => '.4 0 .6 1').join(';')
-      pan = `<animateTransform attributeName="transform" type="translate" calcMode="spline" keySplines="${ease}" values="${keys.map(one => `${n(one[1])} 0`).join(';')}" keyTimes="${keys.map(one => (one[0] / total).toFixed(4)).join(';')}" ${loopIn(Math.round(total * 100) / 100)}/>`
+      pan = f => `<animateTransform attributeName="transform" type="translate" calcMode="spline" keySplines="${ease}" values="${keys.map(one => `${n(one[1] * f)} 0`).join(';')}" keyTimes="${keys.map(one => (one[0] / total).toFixed(4)).join(';')}" ${loopIn(Math.round(total * 100) / 100)}/>`
     }
   }
   // The mat it walks on slides with the view: a speckle every few pixels.
@@ -546,44 +552,16 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   for (let i = floorFrom; i < floorTo; i++) if (noise(i * 7.1) < 0.35) floorBits.set(i - floorFrom, 0)
   const floor = paint(floorBits, ['#55684f'], glass.x + floorFrom * d, home.screen.y + (sh - 1) * d, d)
   const clip = `pocket-glass-${Math.round(glass.x)}-${Math.round(glass.y)}`
-  // Typing: a reveal. The camera pulls back from it in whole steps while it stays its size, and more of the map
-  // around it comes into view; the wide view holds while it types. Timed from when the laptop came out.
-  let scene_ = behind(glass, k, b, pad)
-  if (!scene.isStill && scene.isRunning && scene.activity === 'typing' && !route) {
-    const WIDE = 0.85
-    const shown = { cols: Math.floor(glass.w / b), rows: Math.floor(glass.h / b) }
-    const cx = glass.x + glass.w / 2
-    // Toward the middle of the screen, so the pull back opens out evenly all round.
-    const cy = glass.y + glass.h / 2
-    // A dolly shot: a beat while the laptop comes out, the camera slowly pushes in on it, holds a breath, then pulls
-    // back hard, a touch too far, and settles wide. Smooth all the way; only the crab is drawn in whole pixels.
-    const START = BEHIND_ZOOM / WIDE
-    const keys: [number, number, string][] = [
-      [0, START, ''],
-      [0.5, START, '0 0 1 1'],
-      [1.5, START * 1.45, '.45 0 .55 1'],
-      [1.7, START * 1.45, '0 0 1 1'],
-      [3.0, 0.92, '.15 .7 .3 1'],
-      [3.8, 1, '.4 0 .6 1'],
-    ]
-    const HOLD = 1.7
-    const total = keys[keys.length - 1]![0]
-    const since = Math.min(scene.toolOut ?? total, total)
-    const t = (s2: number) => (s2 / total).toFixed(4)
-    const begin = `begin="-${n(since)}s" dur="${n(total)}s" fill="freeze"`
-    const zoom = `<animateTransform attributeName="transform" type="scale" calcMode="spline" keySplines="${keys.slice(1).map(one => one[2]).join(';')}" values="${keys.map(one => one[1].toFixed(3)).join(';')}" keyTimes="${keys.map(one => t(one[0])).join(';')}" ${begin}/>`
-    const flash = `<rect x="${n(glass.x)}" y="${n(glass.y)}" width="${n(glass.w)}" height="${n(glass.h)}" fill="#fff6e0" opacity="0"><animate attributeName="opacity" values="0;0;.4;0;0" keyTimes="0;${t(HOLD)};${t(HOLD + 0.08)};${t(HOLD + 0.7)};1" ${begin}/></rect>`
-    // Room for the overshoot: a little more of the map round the screen.
-    const extra = { l: Math.ceil(shown.cols * 0.07) + 1, r: Math.ceil(shown.cols * 0.07) + 1, t: Math.ceil(shown.rows * 0.07) + 1, b: Math.ceil(shown.rows * 0.07) + 1 }
-    scene_ = `<g transform="translate(${n(cx)} ${n(cy)})"><g>${zoom}<g transform="translate(${n(-cx)} ${n(-cy)})">${behind(glass, k, b, extra, WIDE)}</g></g></g>${flash}`
-  }
+  // At the laptop the view stays as it is: no zoom (the owner's choice, 2026-12-11).
+  const scene_ = behind(glass, k, b, pad)
   const view =
     `<clipPath id="${clip}"><rect x="${n(home.screen.x)}" y="${n(home.screen.y)}" width="${n(sw * d)}" height="${n(sh * d)}"/></clipPath>` +
-    `<g clip-path="url(#${clip})"><g>${pan}${scene_}${floor}</g></g>`
+    `<g clip-path="url(#${clip})"><g>${pan(FAR)}${scene_}</g><g>${pan(1)}${floor}</g></g>`
   // Its feet on the mycelium floor, in the middle of the screen.
   const x = Math.round(home.screen.x + (sw * d - BIG.cols * u) / 2)
   const y = home.screen.y + (sh - 1) * d - BIG.rows * u
   mapCrab = { left: x - u, top: y - u, width: cw, height: ch }
+  lastPocket = { x: px, y: py, w: size.cols * d, h: size.rows * d }
   mapButton = { left: home.button.x, top: home.button.y, width: home.button.w, height: home.button.h }
   const together = roomy
     ? `<text x="${n((px + (size.cols * d) / 2) / k)}" y="${n((py + size.rows * d) / k + 13)}" font-size="11" fill="${SOFT}" text-anchor="middle">together <tspan font-weight="700" fill="${INK}">${esc(scene.together!)}</tspan></text>`
@@ -596,7 +574,10 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   // At rest with no walk to come, the crab watches: the caret while the person types, the pointer over the pane.
   // Done with nothing to walk, and the person not back yet: it waves, ready for them; it watches again once they are.
   const isReady = pose === 'idle' && !scene.isRunning && scene.isReady === true && timeline.length === 1
-  const atRest = pose === 'idle' && loop !== undefined && timeline.length === 1 && !isReady
+  // Not while it harvests: at rest the crab (and the cap in its claw) is drawn in the tooltips' frame, whose clock
+  // started when that frame loaded, while the stem stays in the image on the map's clock; the two drifted apart, so
+  // the stem and the cap grew and sank out of step, more or less depending on when the frame last loaded.
+  const atRest = !fixing && pose === 'idle' && loop !== undefined && timeline.length === 1 && !isReady
   const eyes = eyesAt('idle')
   const [ex, ey] = [x + eyes.col * u, y + eyes.row * u]
   // The prompt box is left of the pane and about level with its foot: the caret's start far left, its end near.
@@ -622,13 +603,24 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     const tip = at(25.5, 22.4)
     const bend = { x: (base.x + tip.x) / 2 + u, y: base.y - u }
     const curve = `M${n(base.x)} ${n(base.y)}Q${n(bend.x)} ${n(bend.y)} ${n(tip.x)} ${n(tip.y)}`
-    let length = 0
-    for (let k = 1, last = base; k <= 24; k++) {
-      const f = k / 24
-      const pt = { x: (1 - f) ** 2 * base.x + 2 * (1 - f) * f * bend.x + f * f * tip.x, y: (1 - f) ** 2 * base.y + 2 * (1 - f) * f * bend.y + f * f * tip.y }
-      length += Math.hypot(pt.x - last.x, pt.y - last.y)
-      last = pt
+    // The stem in pixels: the curve stepped onto the button's pixel grid, one pixel at a time, never diagonally.
+    const g = home.side.d
+    const cellsOnCurve: [number, number][] = []
+    for (let k = 0; k <= 96; k++) {
+      const f = k / 96
+      const at2: [number, number] = [
+        Math.floor(((1 - f) ** 2 * base.x + 2 * (1 - f) * f * bend.x + f * f * tip.x - base.x) / g),
+        Math.floor(((1 - f) ** 2 * base.y + 2 * (1 - f) * f * bend.y + f * f * tip.y - base.y) / g),
+      ]
+      const last = cellsOnCurve[cellsOnCurve.length - 1]
+      if (last && last[0] === at2[0] && last[1] === at2[1]) continue
+      if (last && last[0] !== at2[0] && last[1] !== at2[1]) cellsOnCurve.push([at2[0], last[1]])
+      cellsOnCurve.push(at2)
     }
+    const cx = (i: number) => n(base.x + (i + 0.5) * g)
+    const cy = (j: number) => n(base.y + (j + 0.5) * g)
+    const stairs = `M${cellsOnCurve.map(([i, j]) => `${cx(i)} ${cy(j)}`).join('L')}`
+    const length = (cellsOnCurve.length - 1) * g
     const t = (s2: number) => (s2 / P).toFixed(4)
     const EASE = '.4 0 .6 1'
     const timing = loop(P)
@@ -638,8 +630,8 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     const growth: [number, string][] = [[0, '0'], [0.35, '.25'], [H.grown, '1'], [H.sinks, '1'], [H.sunk, '0'], [P, '0']]
     const motion = `<animateMotion path="${curve}" keyPoints="${growth.map(one => one[1]).join(';')}" ${spline(growth)}/>`
     const stemDash = (width: number, color: string) =>
-      `<path d="${curve}" fill="none" stroke="${color}" stroke-width="${n(width)}" stroke-linecap="round" stroke-dasharray="${n(length)}"><animate attributeName="stroke-dashoffset" ${spline(growth.map(([s2, v]) => [s2, n(length * (1 - Number(v)))] as [number, string]))}/></path>`
-    const stem = stemDash(d * 2.4, '#2a130c') + stemDash(d * 1.1, '#e9d6bf')
+      `<path d="${stairs}" fill="none" stroke="${color}" stroke-width="${n(width)}" stroke-linecap="square" stroke-linejoin="miter" shape-rendering="crispEdges" stroke-dasharray="${n(length)} ${n(length + 4 * g)}"><animate attributeName="stroke-dashoffset" ${spline(growth.map(([s2, v]) => [s2, n(length * (1 - Number(v)))] as [number, string]))}/></path>`
+    const stem = stemDash(g * 3, '#2a130c') + stemDash(g, '#e9d6bf')
     // Crumbs of the floor where it breaks through: they fly up and out and fade.
     const crumbs = [[-1.6, -2.4], [1.4, -2.8], [0.4, -3.4], [-0.6, -1.8]]
       .map(([dx, dy], k) => {
@@ -655,19 +647,44 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     const carry = `<animateTransform attributeName="transform" type="translate" ${spline([
       [0, '0 0'], [H.picked, '0 0'], [H.picked + 0.15, off(claw)], [H.toMouth, off(claw)], [H.toMouth + 0.2, off(mouth)], [H.bites[2] + 0.1, off(mouth)], [H.bites[2] + 0.15, '0 0'], [P, '0 0'],
     ])}/>`
+    // Eaten in pixel bites, from the side at its mouth: each bite takes a third of its columns, all at once.
+    const gone = H.bites[2] + 0.12
     const size = `<animateTransform attributeName="transform" type="scale" ${spline([
-      [0, '1'], [H.grown, '1.5'], [H.bites[0], '1.5'], [H.bites[0] + 0.1, '1'], [H.bites[1], '1'], [H.bites[1] + 0.1, '.5'], [H.bites[2], '.5'], [H.bites[2] + 0.1, '0'],
-      [H.sinks, '0'], [H.sunk, '1'], [P, '1'],
+      [0, '1'], [H.grown, '1.5'], [gone - 0.01, '1.5'], [gone, '0'], [H.sinks, '0'], [H.sunk, '1'], [P, '1'],
     ])}/>`
+    const cols = [...new Set(home.side.cells.map(([cx2]) => cx2))].sort((a, b) => a - b)
+    const third = (k: number) => new Set(cols.slice(Math.round((k * cols.length) / 3), Math.round(((k + 1) * cols.length) / 3)))
+    const bitten = H.bites.map((at3, k) => {
+      const these = third(k)
+      // A bite's edge is ragged: the next column loses its top and bottom pixel too.
+      const next = cols[Math.round(((k + 1) * cols.length) / 3)]
+      const rows = home.side!.cells.filter(([cx2]) => cx2 === next).map(([, cy2]) => cy2)
+      const ragged = k < 2 && rows.length > 2 ? [Math.min(...rows), Math.max(...rows)].map(cy2 => [next!, cy2] as [number, number]) : []
+      const rects = [...home.side!.cells.filter(([cx2]) => these.has(cx2)), ...ragged].map(([cx2, cy2]) => `<rect x="${n(cx2 - 0.2)}" y="${n(cy2 - 0.2)}" width="${n(g + 0.4)}" height="${n(g + 0.4)}"/>`).join('')
+      return `<g fill="#000" shape-rendering="crispEdges" visibility="hidden"><animate attributeName="visibility" calcMode="discrete" values="hidden;visible;hidden" keyTimes="0;${t(at3)};${t(gone)}" ${timing}/>${rects}</g>`
+    })
+    const xs = home.side.cells.map(([cx2]) => cx2)
+    const ys = home.side.cells.map(([, cy2]) => cy2)
+    const biteId = `bite${Math.round(base.x)}x${Math.round(base.y)}`
+    const area = `x="${n(Math.min(...xs) - g)}" y="${n(Math.min(...ys) - g)}" width="${n(Math.max(...xs) - Math.min(...xs) + 3 * g)}" height="${n(Math.max(...ys) - Math.min(...ys) + 3 * g)}"`
+    const biteMask = `<mask id="${biteId}" maskUnits="userSpaceOnUse" ${area}><rect ${area} fill="#fff"/>${bitten.join('')}</mask>`
     const mid = lift * 0.7
     // The stem and the crumbs behind the crab; the cap in front of it, so it is held in the claw and eaten before the face.
     side = stem + crumbs
-    cap = `<g>${motion}<g>${carry}<g transform="translate(0 ${n(-mid)})"><g>${size}<g transform="translate(${n(-base.x)} ${n(-base.y + mid)})">${home.side.svg}</g></g></g></g></g>`
+    cap = `<g>${motion}<g>${carry}<g transform="translate(0 ${n(-mid)})"><g>${size}<g transform="translate(${n(-base.x)} ${n(-base.y + mid)})">${biteMask}<g mask="url(#${biteId})">${home.side.svg}</g></g></g></g></g></g>`
   }
-  const shell = `<g class="pocket" transform="${scale}">${home.svg}${view}${side}</g>${together}`
+  // Watering: the overgrowth, across the whole screen, behind the crab; the late ones come up in front of it.
+  let grown = { back: '', front: '' }
+  if (pose === 'water') {
+    const since = scene.toolOut !== undefined ? scene.toolOut - 0.55 * TOOL_OUT_S : undefined
+    // It breaks out: past the screen and over the pocket's frame, into the room round the pocket (and `spill` more).
+    const outer = { x: box.x - spill, y: box.y - spill, w: box.w + 2 * spill, h: box.h + spill }
+    grown = overgrowth(glass, x + 30.5 * u, y + BIG.rows * u, u, since, loop !== undefined, 1, outer)
+  }
+  const shell = `<g class="pocket" transform="${scale}">${home.svg}${view}${grown.back}${side}</g>${together}`
   if (atRest && typed === undefined)
     return shell + GAZE_FROM + `<g transform="${scale}">${crab}${cap}${looking(ex, ey, u, x, y, timeline[0]!.landed, loop)}</g>` + GAZE_TO
-  return shell + `<g transform="${scale}">${crab}${cap}</g>`
+  return shell + `<g transform="${scale}">${crab}${cap}${grown.front}</g>`
 }
 
 /** The way from the eyes to a point `dx, dy` away, as GAZES counts it. */
@@ -1268,7 +1285,10 @@ function worth(cells: Partial<Record<Cell, Box>>): number {
   if (changes) v += lines(changeLines(changes), 30, 10) + 0.05 * Math.min(changes.w, 420)
   if (crab) {
     const u = crabSize(crab)
-    v += 40 * Math.min(5, u) + 12 * Math.max(0, Math.min(8, u) - 5) - (Math.max(crab.w, crab.h) > 2.2 * Math.min(crab.w, crab.h) ? 10 : 0)
+    // Your Myco-Pal's pocket is worth a size or two over a little more map (the owner's choice, 2026-12-11).
+    // ...but never by bending the colony out of its square.
+    const bonus = long <= short * 1.2 ? 60 : 0
+    v += 40 * Math.min(5, u) + bonus * Math.max(0, Math.min(7, u) - 4) + 12 * Math.max(0, Math.min(8, u) - 7) - (Math.max(crab.w, crab.h) > 2.2 * Math.min(crab.w, crab.h) ? 10 : 0)
   }
   return v
 }
@@ -1416,6 +1436,35 @@ function changesCell(scene: Scene, box: Box): string {
     out += words(x + 2, y, cut(one.subject, room), 11, '#c3c9da', '', one.subject) + words(x + wide - 2, y, one.age, 10.5, SOFT, 'text-anchor="end"')
   })
   return out
+}
+
+/**
+ * Your Myco-Pal in its pocket alone, as big as `scene.width` by `scene.height` takes (the Tools tab's room left over),
+ * the map's view behind it as the latest map drawing left it. Also where the crab and the pocket's button are, in
+ * pane pixels, for the click spots; the map's own spots are left as they were.
+ */
+export function drawPocket(graph: Graph, scene: Scene): { source: string; height: number; crab?: Box; button?: Box } {
+  const keep = [mapCrab, mapButton] as const
+  const W = Math.round(scene.width / ZOOM)
+  const H = Math.round(scene.height / ZOOM)
+  // Its looks are drawn in place: a still image here, nothing hovers it.
+  // A margin round the pocket: room for what grows out of it to break out into.
+  const M = 22
+  const body = idleCrab(graph, { ...scene, together: undefined }, { x: M, y: M / 2, w: W - 2 * M, h: H - M / 2 }, 'middle', 24, M * (scene.width / W)).replace(GAZE_FROM, '').replace(GAZE_TO, '')
+  const crabAt = mapCrab ? { x: mapCrab.left, y: mapCrab.top, w: mapCrab.width, h: mapCrab.height } : undefined
+  const buttonAt = mapButton ? { x: mapButton.left, y: mapButton.top, w: mapButton.width, h: mapButton.height } : undefined
+  ;[mapCrab, mapButton] = keep
+  // Cut to the pocket itself (a little round it for the shell's mushrooms), so no empty room is left above or under.
+  const k = scene.width / W
+  const top = Math.max(0, (lastPocket?.y ?? 0) - M * k)
+  const tall = Math.min(scene.height - top, (lastPocket?.h ?? scene.height) + M * k + 6)
+  const up = (b?: Box) => (b ? { ...b, y: b.y - top } : undefined)
+  return {
+    source: `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.width * 3}" height="${Math.round(tall * 3)}" viewBox="0 ${n(top / k)} ${W} ${n(tall / k)}">${body}</svg>`,
+    height: Math.round(tall),
+    crab: up(crabAt),
+    button: up(buttonAt),
+  }
 }
 
 /** A very large pane gets bigger pixels in its sponge, so the drawing, the crab's looks included, still fits. */

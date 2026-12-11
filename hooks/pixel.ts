@@ -1107,6 +1107,7 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
 
   // Extras around it, free to glide: bubbles while thinking, a page turning while reading.
   let around = ''
+  let behindCrab = ''
   if (loop && motion === 'thinking') {
     const T = 4.8
     // Pops in at `on` seconds and stays till `off` (or fades out at the end).
@@ -1133,56 +1134,24 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       pixels([[26, -1], [26, 0], [26, 2]], GROUND, shown(3.0))
   }
   if (pose === 'water') {
-    // Tipped, the can lets three drops fall from its spout, a pixel at a time. Where they land the mycelium spreads,
-    // then a little mushroom comes up, stem first, then its red cap. It stays: now and then it bobs, a double hop,
-    // and its roots creep on outward, slowly. Still, or with no start time: the mushroom grown.
+    // Tipped, the can lets three drops fall from its spout, smooth and quickening, and fade where they land. There the
+    // mycelium wakes: the overgrowth (smooth, played once, never looped) spreads from that spot. In its pocket the
+    // pocket draws it across the whole screen; here it fills the crab's own canvas.
+    const since = watered !== undefined ? -watered : undefined
     const T = WATER_S
-    // How far into the watering this drawing starts. A redraw (a resize, say) picks the story up where it was; a
-    // step already over is drawn as it ended, since an animation that finished before the drawing existed is
-    // dropped by the browser, not held at its end, and the mushroom vanished.
-    const since = watered !== undefined ? -watered : Infinity
-    const growing = watered !== undefined && since < T
-    const cell = (col: number, row: number, color: string, show = '', extra = '') =>
-      `<rect x="${r1(x + col * u)}" y="${r1(y + row * u)}" width="${r1(u)}" height="${r1(u)}" fill="${color}" opacity="${growing && show ? 0 : 1}">` +
-      `${growing && show ? `<animate attributeName="opacity" calcMode="discrete" ${show}/>` : ''}${extra}</rect>`
+    const growing = watered !== undefined && since! < T
     const drops = growing
       ? [0.45, 0.53, 0.61]
-          .map(a =>
-            cell(30, 14, '#8fd3ff', `values="0;1;0" keyTimes="0;${a.toFixed(2)};${(a + 0.12).toFixed(2)}" ${once(T)}`,
-              `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;0 ${r1(u)};0 ${r1(2 * u)}" keyTimes="0;${(a + 0.04).toFixed(2)};${(a + 0.08).toFixed(2)}" ${once(T)}/>`),
-          )
+          .map(a => {
+            const k = (v: number) => Math.min(1, v).toFixed(3)
+            return `<circle cx="${r1(x + 30.5 * u)}" cy="${r1(y + 14.6 * u)}" r="${r1(u * 0.38)}" fill="#8fd3ff" opacity="0">` +
+              `<animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;${k(a)};${k(a + 0.01)};${k(a + 0.12)};${k(a + 0.15)};1" ${once(T)}/>` +
+              `<animateTransform attributeName="transform" type="translate" calcMode="spline" keySplines="0 0 1 1;.55 0 1 .45;0 0 1 1" values="0 0;0 0;0 ${r1(8 * u)};0 ${r1(8 * u)}" keyTimes="0;${k(a)};${k(a + 0.15)};1" ${once(T)}/></circle>`
+          })
           .join('')
       : ''
-    const at = (on: number) => `values="0;1" keyTimes="0;${on.toFixed(2)}" ${once(T)}`
-    const grow = (cells: [number, number, string][], on: number) => cells.map(([col, row, color]) => cell(col, row, color, at(on))).join('')
-    const [ROOT, TIP, STEM, CAP, SPOT, GILL] = ['#f3e3d3', '#b9a597', '#f8dccb', '#e0503f', '#fff1e6', '#7a2e24']
-    // Roots creeping on after it has grown: a pixel every second or so, out along the ground both ways.
-    const creep = ([[21, 22, TIP], [22, 22, ROOT], [20, 21, TIP], [21, 21, TIP], [19, 22, TIP], [20, 22, ROOT], [18, 21, TIP]] as [number, number, string][])
-      .map(([col, row, color], k) =>
-        watered !== undefined && since < T + 1.2 * k + 1.2
-          ? `<rect x="${r1(x + col * u)}" y="${r1(y + row * u)}" width="${r1(u)}" height="${r1(u)}" fill="${color}" opacity="0"><animate attributeName="opacity" calcMode="discrete" values="0;1" keyTimes="0;1" ${once(1.2, T + 1.2 * k)}/></rect>`
-          : `<rect x="${r1(x + col * u)}" y="${r1(y + row * u)}" width="${r1(u)}" height="${r1(u)}" fill="${color}"/>`,
-      )
-      .join('')
-    // The cap and gills hop a pixel, twice, every few seconds; a stem pixel under the cap shows while it is up.
-    const bob = loop
-      ? `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;0 ${r1(-u)};0 0;0 ${r1(-u)};0 0" keyTimes="0;.06;.12;.18;.24" ` +
-        (watered !== undefined ? `begin="${((watered ?? 0) + T).toFixed(2)}s" dur="3.2s" repeatCount="indefinite"` : loop(3.2)) +
-        '/>'
-      : ''
-    const sprout =
-      grow([[27, 22, ROOT], [28, 22, ROOT], [29, 22, ROOT]], 0.48) +
-      grow([[25, 22, ROOT], [26, 22, ROOT], [30, 22, ROOT], [26, 21, TIP]], 0.54) +
-      grow([[23, 22, TIP], [24, 22, ROOT], [24, 21, TIP], [22, 21, TIP], [30, 21, TIP]], 0.6) +
-      grow([[28, 21, STEM]], 0.64) +
-      grow([[28, 20, STEM], [28, 19, STEM]], 0.7) +
-      `<g>${bob}` +
-      grow([[27, 20, GILL], [29, 20, GILL]], 0.7) +
-      grow([[26, 19, CAP], [27, 19, CAP], [28, 19, CAP], [29, 19, CAP], [30, 19, CAP]], 0.74) +
-      grow([[27, 17, CAP], [28, 17, SPOT], [29, 17, CAP], [26, 18, SPOT], [27, 18, CAP], [28, 18, CAP], [29, 18, CAP], [30, 18, SPOT]], 0.8) +
-      `</g>` +
-      (watered !== undefined ? creep : '')
-    around += drops + sprout
+    around += drops
+    if (!inPlace) behindCrab = overgrowth({ x: x - u, y: y - u, w: (BIG_SIZE.cols + 2) * u, h: (BIG_SIZE.rows + 2) * u }, x + 30.5 * u, y + BIG_SIZE.rows * u, u, since, loop !== undefined, 0.4).back
   }
   if (motion === 'ready') {
     // A speech bubble up at the right with a "!", its tail toward the cap; it pops a little with each hop.
@@ -1192,7 +1161,7 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     )
     for (const r of [1, 2, 3, 5]) set(bits, 25 + 1, r + 1, 0)
     const pop = loop
-      ? `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;0 ${r1(-u)};0 0;0 ${r1(-u)};0 0" keyTimes="0;.24;.3;.36;.42" ${loop(4.05)}/>`
+      ? `<animateTransform attributeName="transform" type="translate" calcMode="spline" keySplines="0 0 1 1;.3 0 .5 1;.5 0 .7 1;.3 0 .5 1;.5 0 .7 1;0 0 1 1" values="0 0;0 0;0 ${r1(-u)};0 0;0 ${r1(-u)};0 0;0 0" keyTimes="0;.21;.27;.33;.39;.45;1" ${loop(4.05)}/>`
       : ''
     // Its top rows stand above the crab's canvas, as the thinking bubble's do.
     around += `<g>${pop}${paint(bits, [GROUND, CREAM], x - u, y - 6 * u, u)}</g>`
@@ -1232,13 +1201,35 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   // The laptop's screen light on the funguy's front, just over the lid: a green glow that flickers as it types.
   let screen = ''
   if (pose === 'laptop') {
-    const glow = (row: number, from: number, to: number, base: number) =>
-      Array.from({ length: to - from + 1 }, (_, k) =>
-        `<rect x="${r1(x + (from + k) * u)}" y="${r1(y + row * u)}" width="${r1(u)}" height="${r1(u)}" fill="#a6ec6c" opacity="${base}">` +
-          (loop ? `<animate attributeName="opacity" calcMode="discrete" values="${base};${(base * 1.6).toFixed(2)};${(base * 0.7).toFixed(2)};${(base * 1.3).toFixed(2)};${base}" ${loop(1.3, k * 0.17)}/>` : '') +
-          `</rect>`,
-      ).join('')
-    screen = glow(15, 11, 19, 0.5) + glow(14, 12, 18, 0.25)
+    // The screen's light on the face: what is on the screen, mirrored there as pixel lines of "text" (words a few
+    // pixels long, gaps between), under the eyes, scrolling up smoothly as it reads down the page and fading out as they rise.
+    const id = `screen${++lensCount}`
+    const PAGE = 8
+    const words = (seed: number) => {
+      let col = 11 + Math.floor(noise(seed) * 2)
+      const out: [number, number][] = []
+      while (col < 20) {
+        const len = 1 + Math.floor(noise(seed + col * 1.7) * 3)
+        out.push([col, Math.min(len, 20 - col)])
+        col += len + 1
+      }
+      return out
+    }
+    // A page of lines, nearly every row a line, some short; drawn twice, one under the other, so the scroll repeats seamlessly.
+    let page = ''
+    for (let r = 0; r < PAGE; r++) {
+      if (noise(40 + r) < 0.2) continue
+      const line = words(60 + r * 9).slice(0, noise(70 + r) < 0.3 ? 2 : 9)
+      const shade = (0.6 + 0.35 * noise(80 + r)).toFixed(2)
+      for (const [col, len] of line)
+        for (const copy of [0, PAGE])
+          page += `<rect x="${r1(x + col * u)}" y="${r1(y + (13 + r + copy) * u)}" width="${r1(len * u)}" height="${r1(u)}" fill-opacity="${shade}"/>`
+    }
+    const scroll = loop ? `<animateTransform attributeName="transform" type="translate" values="0 0;0 ${r1(-PAGE * u)}" ${loop(4.8)}/>` : ''
+    screen =
+      `<defs><linearGradient id="${id}g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".45" stop-color="#fff"/></linearGradient>` +
+      `<mask id="${id}" maskUnits="userSpaceOnUse" x="${r1(x + 10 * u)}" y="${r1(y + 13 * u)}" width="${r1(11 * u)}" height="${r1(3 * u)}"><rect x="${r1(x + 10 * u)}" y="${r1(y + 13 * u)}" width="${r1(11 * u)}" height="${r1(3 * u)}" fill="url(#${id}g)"/></mask></defs>` +
+      `<g mask="url(#${id})" fill="#a6ec6c" shape-rendering="crispEdges"><g>${scroll}${page}</g></g>`
     // A thin index finger (half a pixel wide, the owner's choice for this one) out of the bottom of each claw, on its
     // keyboard side, typing one finger a hand: it slides out, reaches down to tap, slides back in and is gone; one
     // hand and then the other, slowly. Outlined dark like the body. With nothing moving, neither shows.
@@ -1246,8 +1237,9 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       const left = x + col * u + u / 4
       const piece = (rows: number) =>
         `<rect x="${r1(left - u / 4)}" y="${r1(y + 19 * u)}" width="${r1(u)}" height="${r1(rows * u + u / 2)}" fill="${GROUND}"/>` +
-        `<rect x="${r1(left)}" y="${r1(y + 19 * u)}" width="${r1(u / 2)}" height="${r1(rows * u)}" fill="${color}"/>`
-      // A little nub: out half a pixel, a whole one at the tap, back to half, then gone, over a fifth of the 2.6 s.
+        // Up into the claw by two pixels, over it, so it always comes out of the claw and never floats under it.
+        `<rect x="${r1(left)}" y="${r1(y + 17 * u)}" width="${r1(u / 2)}" height="${r1(rows * u + 2 * u)}" fill="${color}"/>`
+      // A little nub: out a quarter pixel, half a one at the tap, back to a quarter, then gone, over a fifth of the 2.6 s.
       const t = (k: number) => (start + k).toFixed(2)
       const show = (from: number, to: number) => {
         const times = ['0', t(from), t(to)].filter((one, k, all) => all.indexOf(one) === k)
@@ -1255,27 +1247,21 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
         return `<animate attributeName="visibility" calcMode="discrete" values="${values}" keyTimes="${times.join(';')}" ${loop!(2.6)}/>`
       }
       return (
-        `<g visibility="hidden">${piece(0.5)}${show(0, 0.06)}</g>` +
-        `<g visibility="hidden">${piece(1)}${show(0.06, 0.16)}</g>` +
-        `<g visibility="hidden">${piece(0.5)}${show(0.16, 0.22)}</g>`
+        `<g visibility="hidden">${piece(0.25)}${show(0, 0.06)}</g>` +
+        `<g visibility="hidden">${piece(0.5)}${show(0.06, 0.16)}</g>` +
+        `<g visibility="hidden">${piece(0.25)}${show(0.16, 0.22)}</g>`
       )
     }
     if (loop) screen += finger(8, colors.a!, 0.08) + finger(22, colors.r!, 0.58)
   }
-  // The gear: its teeth square on and turned an eighth, in turn, so it spins in whole pixels.
+  // The gear: drawn in its pixels, but turned smoothly round its axle, a turn every four seconds: only the funguy
+  // itself moves in whole pixels.
   let cog = ''
   if (pose === 'gear') {
-    const frame = (art: string[]) => {
-      const one = part()
-      art.forEach((line, j) => [...line].forEach((ch, i) => ch !== '.' && put(one, 23 + i, 2 + j, ch)))
-      return draw(one)
-    }
-    const square = frame(['...m...', '.mmmmm.', '.mmimm.', 'mmiiimm', '.mmimm.', '.mmmmm.', '...m...'])
-    const turned = frame(['.m...m.', '.mmmmm.', '.mmimm.', '.miiim.', '.mmimm.', '.mmmmm.', '.m...m.'])
-    cog = loop
-      ? `<g>${square}<animate attributeName="opacity" calcMode="discrete" values="1;0" keyTimes="0;.5" ${loop(0.5)}/></g>` +
-        `<g opacity="0">${turned}<animate attributeName="opacity" calcMode="discrete" values="0;1" keyTimes="0;.5" ${loop(0.5)}/></g>`
-      : square
+    const one = part()
+    ;['...m...', '.mmmmm.', '.mmimm.', 'mmiiimm', '.mmimm.', '.mmmmm.', '...m...'].forEach((line, j) => [...line].forEach((ch, i) => ch !== '.' && put(one, 23 + i, 2 + j, ch)))
+    const turn = loop ? `<animateTransform attributeName="transform" type="rotate" values="0 ${at(26.5, 5.5)};360 ${at(26.5, 5.5)}" ${loop(4)}/>` : ''
+    cog = `<g>${turn}${draw(one)}</g>`
   }
   // A tool just picked: the cap tears up off the body, showing the mushroom's insides (gill ribs under the cap,
   // pink flesh, a dark wet hollow, strands still stretched between, a drip or two), the tool comes up out of the
@@ -1427,9 +1413,154 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   const tool = `${reach}<g>${fetch}${lens}</g>${held}<g>${fetch}${screen}${cog}</g>`
   // Writing: the scroll comes out (above); the quill is in the claw already.
   const inHand = pose === 'changes' ? `${arms}${tool}` : `${arms}<g>${pull}${tool}</g>`
-  return `<g>${inPlace ? '' : xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g>`
+  return `${behindCrab}<g>${inPlace ? '' : xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g>`
 }
 let lensCount = 0
+/** How long the overgrowth after a watering goes on spreading, in seconds; then it holds. */
+export const GROW_S = 30
+
+/**
+ * What a watering wakes, in the pixel art of the rest but moving smoothly. Where the drops land (`seedX` on the
+ * floor at `floorY`, on the crab's pixel grid) the little mushroom comes up and bobs softly; then the mycelium
+ * spreads: fine hyphae in half-size pixels, forking as they go, brighter near where it started and faint at the
+ * tips, uncovered by a soft front that creeps outward (and later from a couple of places it reached). It runs out
+ * across `box` (the pocket's screen) and past it into `outer`, over the pocket's frame: it does not stay in its
+ * box. Only two more little mushrooms come up (about 4.5 s and 8 s in: out of the demo a tool is out about 10 s). Told once over `GROW_S` seconds, `since` seconds in (a redraw
+ * picks it up where it was); only the first one's bob repeats. Without a clock or a start time, or once over: drawn
+ * as it stands. `density` thins it for a small canvas.
+ */
+export function overgrowth(box: { x: number; y: number; w: number; h: number }, seedX: number, floorY: number, u: number, since: number | undefined, animate: boolean, density = 1, outer = box): { back: string; front: string } {
+  const T = GROW_S
+  const now = since ?? 7
+  const live = animate && since !== undefined && now < T - 0.05
+  const rnd = (k: number) => noise(k * 3.71 + 11.3)
+  const kt = (s: number) => String(Math.round(Math.min(1, Math.max(0, s / T)) * 1000) / 1000)
+  const timing = `begin="${now >= 0 ? '-' : ''}${Math.abs(now).toFixed(2)}s" dur="${T}s" fill="freeze"`
+  const smooth = (p: number) => p * p * (3 - 2 * p)
+  const w0 = (v: number) => Math.round(v * 10) / 10
+  const [ROOT, TIP, STEM, CAP, SPOT, GILL] = ['#f3e3d3', '#b9a597', '#f8dccb', '#e0503f', '#fff1e6', '#7a2e24']
+  const prefix = `og${Math.round(box.x)}x${Math.round(box.y)}`
+  // The hyphae: half the crab's pixels, on a grid lined up with it.
+  const c = Math.max(1, Math.floor(u / 2))
+  const gx = seedX - u / 2
+  // Each hypha is its own path of cells, one step at a time across or up and down (so a stroke of the cell's width
+  // with square ends draws exactly its pixels), and it grows from its tip: the stroke is drawn out along it. A side
+  // branch starts when its parent's tip reaches the fork.
+  // `d0`: how far along the network (from where the drops landed) the hypha starts, in pane pixels.
+  type Hypha = { x: number; y: number; a: number; left: number; depth: number; d0: number; cells: [number, number][] }
+  const reach = Math.max(outer.w, outer.h) / c
+  const start = { x: seedX, y: floorY - c / 2 }
+  const seen = new Set<string>()
+  let k = 0
+  const born = (from: Omit<Hypha, 'cells'>): Hypha => ({ ...from, cells: [] })
+  const queue: Hypha[] = [
+    born({ ...start, a: Math.PI, left: reach * 1.1, depth: 0, d0: 0 }),
+    born({ ...start, a: 0, left: reach * 0.7, depth: 0, d0: c }),
+    born({ ...start, a: -Math.PI * 0.8, left: reach * 0.8, depth: 0, d0: 2 * c }),
+    born({ ...start, a: -Math.PI * 0.3, left: reach * 0.7, depth: 0, d0: 3 * c }),
+    born({ ...start, a: -Math.PI * 0.55, left: reach * 0.6, depth: 1, d0: 5 * c }),
+  ]
+  const grown: Hypha[] = []
+  const most = Math.round(900 * density)
+  let count = 0
+  const cellAt = (x: number, y: number): [number, number] => [Math.floor((x - gx) / c), Math.floor((y - floorY) / c)]
+  while (queue.length && count < most) {
+    const h = queue.shift()!
+    h.cells.push(cellAt(h.x, h.y))
+    for (let step = 0; step < h.left && count < most; step++) {
+      // A gentle wander; along the floor it stays on the floor or lifts off it, never goes through it.
+      h.a += (rnd(k++) - 0.5) * 0.55
+      h.x += Math.cos(h.a) * c
+      h.y += Math.sin(h.a) * c
+      if (h.y > floorY - c / 2) {
+        h.y = floorY - c / 2
+        if (Math.sin(h.a) > 0) h.a = -h.a
+      }
+      if (h.x < outer.x || h.x > outer.x + outer.w || h.y < outer.y) break
+      const next = cellAt(h.x, h.y)
+      const last = h.cells[h.cells.length - 1]!
+      if (next[0] === last[0] && next[1] === last[1]) continue
+      // A diagonal step goes round a corner cell, so the hypha is one unbroken line of pixels.
+      if (next[0] !== last[0] && next[1] !== last[1]) h.cells.push(rnd(k++) < 0.5 ? [next[0], last[1]] : [last[0], next[1]])
+      h.cells.push(next)
+      for (const one of h.cells.slice(-2)) if (!seen.has(`${one}`)) (seen.add(`${one}`), count++)
+      // It forks now and then, the side branch shorter, turning off at an angle; it starts when this tip is here.
+      if (h.depth < 6 && rnd(k++) < 0.07) {
+        const side = rnd(k++) < 0.5 ? -1 : 1
+        queue.push(born({ x: h.x, y: h.y, a: h.a + side * (0.45 + 0.6 * rnd(k++)), left: (h.left - step) * (0.35 + 0.35 * rnd(k++)), depth: h.depth + 1, d0: h.d0 + (h.cells.length - 1) * c }))
+      }
+    }
+    if (h.cells.length > 1) grown.push(h)
+  }
+  const pathOf = (cells: [number, number][]) => {
+    let d = `M${w0(gx + cells[0]![0] * c + c / 2)} ${w0(floorY + cells[0]![1] * c + c / 2)}`
+    for (let i = 1; i < cells.length; ) {
+      const [dx, dy] = [cells[i]![0] - cells[i - 1]![0], cells[i]![1] - cells[i - 1]![1]]
+      let run = 1
+      while (i + run < cells.length && cells[i + run]![0] - cells[i + run - 1]![0] === dx && cells[i + run]![1] - cells[i + run - 1]![1] === dy) run++
+      d += dx ? `h${dx * run * c}` : `v${dy * run * c}`
+      i += run
+    }
+    return d
+  }
+  const tones = [`stroke="${ROOT}"`, `stroke="${ROOT}" stroke-opacity=".7"`, `stroke="${TIP}" stroke-opacity=".75"`]
+  const byTone: string[] = ['', '', '']
+  // It speeds up as it goes, at a constant acceleration, over the whole network: a pixel `D` along it is reached at
+  // GO + sqrt(2D / accel), and the farthest by DONE (a tool is out about 10 s outside the demo).
+  const [GO, DONE] = [1.4, 9.5]
+  const farthest = Math.max(c, ...grown.map(h => h.d0 + (h.cells.length - 1) * c))
+  const accel = (2 * farthest) / (DONE - GO) ** 2
+  const reached = (D: number) => GO + Math.sqrt((2 * D) / accel)
+  for (const h of grown) {
+    const len = (h.cells.length - 1) * c
+    const [tA, tB] = [reached(h.d0), reached(h.d0 + len)]
+    // Within one hypha the same parabola: a curve that starts at the speed it had reached and keeps quickening.
+    const [vA, vB] = [accel * (tA - GO), accel * (tB - GO)]
+    const lean = vA + vB > 0 ? (2 * vA) / (vA + vB) : 0
+    const hidden = len + c
+    const progress = now <= tA ? 0 : now >= tB ? 1 : (() => { const x = (now - tA) / (tB - tA); return lean * x + (1 - lean) * x * x })()
+    const shown = live ? hidden : hidden * (1 - progress)
+    const grow = live
+      ? `<animate attributeName="stroke-dashoffset" calcMode="spline" keySplines="0 0 1 1;.333 ${(lean / 3).toFixed(3)} .667 ${((1 + lean) / 3).toFixed(3)};0 0 1 1" values="${hidden};${hidden};0;0" keyTimes="0;${kt(tA)};${kt(tB)};1" ${timing}/>`
+      : ''
+    byTone[h.depth === 0 ? 0 : h.depth <= 2 ? 1 : 2] += `<path d="${pathOf(h.cells)}" stroke-dasharray="${hidden} ${hidden + c}" stroke-dashoffset="${w0(shown)}">${grow}</path>`
+  }
+  let defs = ''
+  let back = `<g fill="none" stroke-width="${c}" stroke-linecap="square" stroke-linejoin="miter" shape-rendering="crispEdges">${byTone.map((one, i) => (one ? `<g ${tones[i]}>${one}</g>` : '')).join('')}</g>`
+  const all: [number, number, number][] = grown.flatMap(h => h.cells.map(([ci, cj]) => [ci, cj, h.depth] as [number, number, number]))
+  // Mushrooms: the first where the drops landed, then just two more, late, on the floor where the mycelium has run.
+  const snap = (v: number) => gx + Math.round((v - gx) / u) * u
+  const shrooms: { x: number; start: number; grow: number }[] = [{ x: gx, start: 1.3, grow: 2.4 }]
+  const floorCells = all.filter(([ci, cj]) => cj === -1 && Math.abs(gx + ci * c - seedX) > 6 * u && gx + ci * c > box.x + 2 * u && gx + ci * c < box.x + box.w - 3 * u)
+  for (const [n, at] of [[1, 4.5], [2, 8]] as const) {
+    if (floorCells.length && density >= 0.5) shrooms.push({ x: snap(gx + floorCells[Math.floor(rnd(600 + n) * floorCells.length)]![0] * c), start: at, grow: 2.2 })
+  }
+  const px2 = (list: [number, number][], color: string) => `<path d="${list.map(([cc, r]) => `M${cc * 10 - 5} ${r * 10}h10v10h-10z`).join('')}" fill="${color}"/>`
+  const capArt = px2([[-1, -2], [1, -2]], GILL) + px2([[-2, -3], [-1, -3], [0, -3], [1, -3], [2, -3], [-1, -4], [0, -4], [1, -4], [-1, -5], [1, -5]], CAP) + px2([[-2, -4], [2, -4], [0, -5]], SPOT)
+  defs += `<g id="${prefix}m" shape-rendering="crispEdges">${px2([[0, -1], [0, -2], [0, -3]], STEM)}${capArt}</g>`
+  shrooms.forEach((m, i) => {
+    if (m.start >= now && !live) return
+    const sz = (v: number) => Math.round((v * u) / 10 * 1000) / 1000
+    const end = Math.min(T, m.start + m.grow)
+    const settle = Math.min(T, end + 0.6)
+    // Up out of the ground: a soft rise past its size and back, eased; never in steps.
+    const grow = live
+      ? `<animateTransform attributeName="transform" type="scale" calcMode="spline" keyTimes="0;${kt(m.start)};${kt(end)};${kt(settle)};1" keySplines="0 0 1 1;.3 .6 .4 1;.4 0 .6 1;0 0 1 1" values="0;0;${sz(1.15)};${sz(1)};${sz(1)}" ${timing}/>`
+      : ''
+    const scaleNow = live ? 0 : now < end ? 1.15 * smooth(Math.min(1, (now - m.start) / m.grow)) : 1
+    let art = `<use href="#${prefix}m"/>`
+    if (i === 0) {
+      // The first one bobs: its cap rises a pixel and settles, twice, softly, every few seconds; a stem pixel shows under it.
+      const bob = live
+        ? `<animateTransform attributeName="transform" type="translate" calcMode="spline" keyTimes="0;.08;.16;.24;.32;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1;0 0 1 1" values="0 0;0 -10;0 0;0 -10;0 0;0 0" begin="${(m.start + m.grow + 0.6 - now).toFixed(2)}s" dur="3.2s" repeatCount="indefinite"/>`
+        : ''
+      art = `<g shape-rendering="crispEdges">${px2([[0, -1], [0, -2], [0, -3], [0, -4]], STEM)}<g>${bob}${capArt}</g></g>`
+    }
+    back += `<g transform="translate(${w0(m.x + u / 2)} ${w0(floorY)})"><g transform="scale(${sz(scaleNow)})">${grow}${art}</g></g>`
+  })
+  return { back: `<defs>${defs}</defs>` + back, front: '' }
+}
+
 /** One round of watering, in seconds: the can tips, the drops fall, the little mushroom comes up. */
 const WATER_S = 2.4
 /** How long getting a tool out from under the cap takes, in seconds. */
@@ -1548,7 +1679,7 @@ export function pocket(
   svg: string
   screen: { x: number; y: number }
   button: { x: number; y: number; w: number; h: number }
-  side?: { svg: string; pivot: { x: number; y: number }; top: { x: number; y: number } }
+  side?: { svg: string; pivot: { x: number; y: number }; top: { x: number; y: number }; cells: [number, number][]; d: number }
 } {
   const { cols, rows } = pocketSize(sw, sh)
   const shellTop = 4
@@ -1621,6 +1752,9 @@ export function pocket(
           svg: paint(sideBits, colors, x, y, d),
           pivot: { x: x + (mid + 10.5) * d, y: y + (by + 5) * d },
           top: { x: x + (mid + 10.5) * d, y: y + (by + 1) * d },
+          // Its pixels' corners, for the bites taken out of it.
+          cells: [...sideBits.keys()].map(key => [x + (key % WIDE) * d, y + Math.floor(key / WIDE) * d] as [number, number]),
+          d,
         }
       : undefined,
   }
