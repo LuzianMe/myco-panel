@@ -72,6 +72,8 @@ function chat(): string {
 /** The panel's drawing at clock time `now`. */
 function panel(now: number): string {
   return draw(graph, {
+    pal: 'Mossy Crumb',
+    together: '1h 24m',
     used: state.used,
     trail: state.used.map(one => one.path).reverse(),
     steps: state.steps,

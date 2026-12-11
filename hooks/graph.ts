@@ -2,7 +2,7 @@
 import type { Graph, GraphNote, Used } from '../types'
 import {
   BIG, GAZES, bigCrabLooks, bigCrabWalk, eyesAt, CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, type Palette, rooted, settling, shade, spell,
-  spellWidth, sponge, trace, type Bits, type Motion,
+  spellWidth, sponge, trace, type Bits, type Motion, pocket, pocketSize,
 } from './pixel'
 
 export const PALETTE = ['#a6ec6c', '#3fd6b8', '#ff9a3c', '#c79bff', '#ff6f86', '#e8df7a', '#5ec8ff', '#f27fd0']
@@ -179,6 +179,11 @@ export function layoutDots(graph: Graph, extra: string[]): Map<number, Dot> {
 export type UsagePart = { label: string; value: string; detail: string; isHigh: boolean }
 
 export type Scene = {
+  /** How long this session has run, as "2h 14m": shown under your Myco-Pal's pocket as time together. */
+  together?: string
+  /** Your Myco-Pal's name, tagged at the right of the title (in full where there is room, else the first name);
+   * without one, the panel's own name. */
+  pal?: string
   /** The plan's limits and the prompt cache, drawn under the title. */
   usage?: UsagePart[]
   used: Used[]
@@ -309,6 +314,24 @@ export function seat(graph: Graph, places: Map<number, Dot>): Map<number, Dot> {
   return out
 }
 
+/** The words before your Myco-Pal's name at the right of the title: one a day (MST), so it does not change between redraws. */
+const PAL_TAGS = ['with', 'ft.', 'w/', 'tended by', 'starring']
+
+/** "with CLAWDYN" (or "via MYCO-PANEL" without a name) at the right of the title, where the whole title leaves room. */
+function palTag(scene: Scene, w: number, titleW: number): string {
+  const day = Math.floor((scene.now - 7 * 3_600_000) / 86_400_000)
+  const word = scene.pal ? PAL_TAGS[((day % PAL_TAGS.length) + PAL_TAGS.length) % PAL_TAGS.length]! : 'via'
+  const full = scene.pal?.trim().replace(/\s+/g, ' ').toUpperCase()
+  const names = full ? [full, full.split(' ')[0]!] : ['MYCO-PANEL']
+  for (const name of names) {
+    const nameW = canSpell(name) ? spellWidth(name, SECTION) : name.length * 8
+    if (2 + titleW + 16 + word.length * 7.4 + 6 + nameW > w - 2) continue
+    const x = w - 2 - nameW
+    return `<text x="${n(x - 6)}" y="16" font-size="13" fill="${SOFT}" text-anchor="end">${esc(word)}</text>` + heading(x, 16, name, SECTION, LIGHT)
+  }
+  return ''
+}
+
 /** A heading in pixel letters; a name they cannot spell keeps the ordinary font. */
 export const heading = (x: number, y: number, text: string, u: number, fill: string): string =>
   canSpell(text) ? spell(x, y, text, u, fill) : words(x, y, text, u * 8, fill, 'font-weight="800"')
@@ -356,6 +379,73 @@ function framed(scene: Scene, area: Box, active: Dot | undefined, loop: (seconds
 export const WORKING = { thinking: 'think', reading: 'used', searching: 'look', editing: 'changes', shell: 'links', water: 'water', typing: 'laptop', gear: 'gear' } as const
 
 /** Where the big crab was last drawn on the map, in pane pixels: the panel lays a click area over it. */
+/** What the pocket adds around the crab, in crab pixels: its canvas margin, the screen's, and the shell (half-size pixels). */
+/** The line under the pocket, in map units. */
+const TOGETHER_H = 18
+const POCKET_U = { cols: 2 + 1 + 5, rows: 2 + 1 + 10 }
+
+/** The colony in the latest map drawing, in map units, for the blurred view behind your Myco-Pal in its pocket. */
+let backdrop: { threads: { color: string; bits: Bits }[]; dots: { x: number; y: number; r: number; color: string }[]; at: Dot } | undefined
+
+/**
+ * The map around where the crab stands, magnified and out of focus, in big soft pixels: what would be behind your
+ * Myco-Pal. `screen` is the pocket's screen in screen pixels, `k` screen pixels to a map unit, `b` the pixel size.
+ */
+function behind(screen: Box, k: number, b: number): string {
+  if (!backdrop) return ''
+  const MAG = 2.2
+  const cols = Math.floor(screen.w / b)
+  const rows = Math.floor(screen.h / b)
+  if (cols < 2 || rows < 2) return ''
+  const [ox, oy] = [screen.x + (screen.w - cols * b) / 2, screen.y + (screen.h - rows * b) / 2]
+  // Map units to a block: the crab's spot sits a little below the middle, where it stands.
+  const per = b / k / MAG
+  const [mx, my] = [backdrop.at.x - (cols / 2) * per, backdrop.at.y - rows * 0.62 * per]
+  const weight = new Map<number, Map<string, number>>()
+  const add = (i: number, j: number, color: string, w: number) => {
+    if (i < 0 || j < 0 || i >= cols || j >= rows) return
+    const key = j * cols + i
+    let one = weight.get(key)
+    if (!one) weight.set(key, (one = new Map()))
+    one.set(color, (one.get(color) ?? 0) + w)
+  }
+  // Each pixel spreads over its block and, fainter, the blocks around: out of focus.
+  const spread = (x: number, y: number, color: string, w: number) => {
+    const [i, j] = [Math.floor((x - mx) / per), Math.floor((y - my) / per)]
+    add(i, j, color, w)
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) add(i + di, j + dj, color, w * 0.35)
+  }
+  for (const { color, bits } of backdrop.threads)
+    for (const key of bits.keys()) {
+      const i = key % 4096
+      spread((i + 0.5) * PX, ((key - i) / 4096 + 0.5) * PX, color, 1)
+    }
+  for (const dot of backdrop.dots)
+    for (let dy = -dot.r; dy <= dot.r; dy += per / 2)
+      for (let dx = -dot.r; dx <= dot.r; dx += per / 2) if (dx * dx + dy * dy <= dot.r * dot.r) spread(dot.x + dx, dot.y + dy, dot.color, 3)
+  // The strongest color in each block, in three dim levels: seen through the glass, never as bright as the map.
+  const levels = [0.16, 0.28, 0.42]
+  const buckets = new Map<string, Bits>()
+  for (const [key, one] of weight) {
+    const [color, w] = [...one].sort((a, b) => b[1] - a[1])[0]!
+    const level = w >= 6 ? 2 : w >= 2.5 ? 1 : w >= 0.7 ? 0 : -1
+    if (level < 0) continue
+    const look = `${color} ${level}`
+    let bits = buckets.get(look)
+    if (!bits) buckets.set(look, (bits = new Map()))
+    bits.set(Math.floor(key / cols) * 4096 + (key % cols), 0)
+  }
+  let out = ''
+  for (const [look, bits] of buckets) {
+    const [color, level] = look.split(' ')
+    out += paint(bits, [color!], ox, oy, b, [levels[Number(level)]!])
+  }
+  return out
+}
+
+/** The pocket's big button in the latest map drawing, in pane pixels: a click there makes your Myco-Pal wave. */
+export let mapButton: { left: number; top: number; width: number; height: number } | undefined
+
 export let mapCrab: { left: number; top: number; width: number; height: number } | undefined
 
 /** The big crab at rest, in idle, standing on the floor of `area`: at its right, or in the middle. */
@@ -366,13 +456,30 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   const box = { x: area.x * k, y: area.y * k, w: area.w * k, h: area.h * k }
   // As big as the box takes with every pose's canvas whole (what it holds reaches a pixel past each side), sized once in
   // screen pixels: sized in the map's units first and again here, it came out a size or two smaller.
-  const across = BIG.cols + (align === 'middle' ? 2 : 4)
-  const u = Math.min(10, Math.floor(Math.min((box.w - 4) / across, (box.h - 8) / (BIG.rows + 2))))
+  // It lives in its pocket: the pocket's pixels are half the crab's, its screen the crab's canvas and a pixel round.
+  // Room under the pocket for the time together; at the smallest size it is left out.
+  const sized = (under: number) =>
+    Math.min(10, Math.floor(Math.min((box.w - 4) / (BIG.cols + POCKET_U.cols), (box.h - 8 - under) / (BIG.rows + POCKET_U.rows))))
+  const roomy = scene.together !== undefined && sized(TOGETHER_H * k) >= 4
+  const under = roomy ? TOGETHER_H * k : 0
+  const u = sized(under)
   if (u < 3) return ''
   const [cw, ch] = [(BIG.cols + 2) * u, (BIG.rows + 2) * u]
-  const x = align === 'middle' ? Math.round(box.x + (box.w - BIG.cols * u) / 2) : Math.round(box.x + box.w - cw - u)
-  const y = Math.round(box.y + box.h - ch - 4)
+  const d = Math.max(1, Math.floor(u / 2))
+  const [sw, sh] = [Math.ceil(cw / d) + 2, Math.ceil(ch / d) + 2]
+  const size = pocketSize(sw, sh)
+  const px = align === 'middle' ? Math.round(box.x + (box.w - size.cols * d) / 2) : Math.round(box.x + box.w - size.cols * d)
+  const py = Math.round(box.y + box.h - size.rows * d - 4 - under)
+  const home = pocket(px, py, sw, sh, d)
+  const view = behind({ x: home.screen.x + d, y: home.screen.y + d, w: (sw - 2) * d, h: (sh - 2) * d }, k, 2 * d)
+  // Its feet on the mycelium floor, in the middle of the screen.
+  const x = Math.round(home.screen.x + (sw * d - BIG.cols * u) / 2)
+  const y = home.screen.y + (sh - 1) * d - BIG.rows * u
   mapCrab = { left: x - u, top: y - u, width: cw, height: ch }
+  mapButton = { left: home.button.x, top: home.button.y, width: home.button.w, height: home.button.h }
+  const together = roomy
+    ? `<text x="${n((px + (size.cols * d) / 2) / k)}" y="${n((py + size.rows * d) / k + 13)}" font-size="11" fill="${SOFT}" text-anchor="middle">together <tspan font-weight="700" fill="${INK}">${esc(scene.together!)}</tspan></text>`
+    : ''
   const now = scene.now
   const loop = scene.isStill ? undefined : (seconds: number, offset = 0) => `begin="-${n((now / 1000 + offset) % seconds)}s" dur="${seconds}s" repeatCount="indefinite"`
   const timeline = crabTimeline(graph, scene.steps ?? [], now)
@@ -391,9 +498,11 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   // At rest and not watching the caret, it watches the pointer: the whole crab is drawn in the tooltips' frame then,
   // its looks over it, so its eyes and body keep one clock. Drawn in the image under the frame and looks in the
   // frame, the two clocks started apart and the eyes lagged the body's hop.
+  // Its own class, so the shell stays in the image when the crab moves into the tooltips frame.
+  const shell = `<g class="pocket" transform="${scale}">${home.svg}${view}</g>${together}`
   if (atRest && typed === undefined)
-    return GAZE_FROM + `<g transform="${scale}">${crab}${looking(ex, ey, u, x, y, timeline[0]!.landed, loop)}</g>` + GAZE_TO
-  return `<g transform="${scale}">${crab}</g>`
+    return shell + GAZE_FROM + `<g transform="${scale}">${crab}${looking(ex, ey, u, x, y, timeline[0]!.landed, loop)}</g>` + GAZE_TO
+  return shell + `<g transform="${scale}">${crab}</g>`
 }
 
 /** The way from the eyes to a point `dx, dy` away, as GAZES counts it. */
@@ -501,6 +610,7 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
     const [color, opacity] = look.split(' ')
     out += paint(bits, [color!], 0, 0, PX, [Number(opacity)])
   }
+  backdrop = { threads: [...threadsOf].map(([look, bits]) => ({ color: look.split(' ')[0]!, bits })), dots: [], at: { x: cx, y: cy } }
   out += cluster(cx, cy, 4, THREAD)
 
   const drawn = graph.links.filter(([a, b]) => places.has(a) && places.has(b))
@@ -566,6 +676,7 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
     if (warmth > 0) out += cluster(p.x, p.y, r + 5, color, 0.1 + 0.22 * warmth)
     // The fungi crab stands on the note in use.
     out += cluster(p.x, p.y, r, color, one ? 1 : 0.65, i)
+    backdrop?.dots.push({ x: p.x, y: p.y, r, color })
     if (one?.use === 'edited') out += halo(p.x, p.y, r + 4, color)
   }
 
@@ -588,6 +699,8 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
     const look = lookAt(now)
     const still = isStill ? (active >= 0 && places.has(active) ? foot(active) : middle) : undefined
     const way = still ? [{ t: 0, p: still }] : legs.length ? route(legs, now) : [{ t: 0, p: middle }]
+    // Behind your Myco-Pal in its pocket: where the map's crab ends up.
+    if (backdrop) backdrop.at = way[way.length - 1]!.p
     if (way.length === 1) {
       const p = way[0]!.p
       const bob =
@@ -800,30 +913,51 @@ function recent(graph: Graph, scene: Scene, box: Box, count: number): string {
 
 type Count = [value: string, name: string, color: string]
 
-function countsOf(scene: Scene, withNotes = false, isTight = false): Count[] {
+/** How the counts sit by the NOTES heading: on its line at the right ('row'), on two lines beside it ('beside'), the
+ * used count beside it and the rest on the next line from the left ('wrap'), or on two lines under it ('under'); and whether "to look at" is shortened to "to look". */
+type CountsForm = { place: 'row' | 'beside' | 'wrap' | 'under'; isShort: boolean }
+
+/** How many lines the counts add below the heading's own. */
+const countsExtra = (form: CountsForm): number => ({ row: 0, beside: 1, wrap: 1, under: 2 })[form.place]
+
+function countsOf(scene: Scene, form: CountsForm): Count[] {
   const edited = scene.used.filter(one => one.use === 'edited').length
+  const notes = scene.notes === undefined ? '…' : String(scene.notes)
   return [
-    ...(withNotes ? [[scene.notes === undefined ? '…' : String(scene.notes), 'notes', INK] as Count] : []),
-    [String(scene.used.length), 'used', INK],
+    [String(scene.used.length), `of ${notes} used`, INK],
     [String(edited), 'edited', edited ? '#ffb454' : INK],
-    [scene.toLookAt === undefined ? '…' : String(scene.toLookAt), isTight ? 'to look' : 'to look at', scene.toLookAt ? '#ffb454' : '#a6ec6c'],
+    [scene.toLookAt === undefined ? '…' : String(scene.toLookAt), form.isShort ? 'to look' : 'to look at', scene.toLookAt ? '#ffb454' : '#a6ec6c'],
   ]
 }
 
-/** The three counts on one line, ending at about `x`: set from its left, since not every renderer ends a line of tspans at its anchor. */
-function totals(scene: Scene, x: number, y: number, withNotes = false, isTight = false): string {
-  const spans = countsOf(scene, withNotes, isTight)
-    .map(
-      ([value, name, color], k) =>
-        `<tspan${k ? ` dx="${isTight ? 7 : 12}"` : ''} font-size="13.5" font-weight="700" fill="${color}">${esc(value)}</tspan><tspan dx="3" font-size="11" fill="${SOFT}">${name}</tspan>`,
-    )
-    .join('')
-  return `<text x="${n(x - totalsWidth(scene, withNotes, isTight))}" y="${n(y)}">${spans}</text>`
+/** The counts as lines: one, or the used count on the first and edited and to look at on the second. */
+function countLines(scene: Scene, form: CountsForm): Count[][] {
+  const all = countsOf(scene, form)
+  if (form.place === 'row') return [all]
+  return [all.slice(0, -2), all.slice(-2)]
 }
 
-/** About how wide the counts are: digits at 13.5, names at 11. */
-const totalsWidth = (scene: Scene, withNotes = false, isTight = false): number =>
-  countsOf(scene, withNotes, isTight).reduce((sum, [value, name], k) => sum + value.length * 9 + 3 + name.length * 6.7 + (k ? (isTight ? 7 : 12) : 0), 0)
+/** About how wide a line of counts is: digits at 13.5, names at 11. */
+const lineWidth = (line: Count[], gap: number): number =>
+  line.reduce((sum, [value, name], k) => sum + value.length * 9 + 3 + name.length * 6.7 + (k ? gap : 0), 0)
+
+/** The widest line of the counts. */
+const totalsWidth = (scene: Scene, form: CountsForm): number =>
+  Math.max(...countLines(scene, form).map(line => lineWidth(line, form.isShort ? 7 : 12)))
+
+/** One line of counts ending at `x`. */
+function totals(line: Count[], x: number, y: number, gap: number): string {
+  const spans = line
+    .map(
+      ([value, name, color], k) =>
+        `<tspan${k ? ` dx="${gap}"` : ''} font-size="13.5" font-weight="700" fill="${color}">${esc(value)}</tspan><tspan dx="3" font-size="11" fill="${SOFT}">${name}</tspan>`,
+    )
+    .join('')
+  return `<text x="${n(x)}" y="${n(y)}" text-anchor="end">${spans}</text>`
+}
+
+/** The second line of counts, below the first. */
+const COUNTS_LINE = 17
 
 /** Pane pixels per drawing unit: the same at every pane size, so text and cards never grow with it. */
 export const ZOOM = 1.1
@@ -857,6 +991,8 @@ const ARRANGEMENTS: Record<string, Tree> = {
 const GAP = 8
 /** A text cell's heading line. */
 const HEAD = 18
+/** The size of a section's heading: between the counts' labels (1.2) and the title (1.8), so it divides the sections. */
+const SECTION = 1.5
 const NOTE_LINE = 19
 const CHANGE_LINE = 17
 /** The least each cell takes: the colony with room for its sponge, the notes their card, the changes two commits. */
@@ -866,6 +1002,8 @@ const SQUEEZED = { ...LEAST, graph: { w: 60, h: 60 }, notes: { w: 180, h: 20 } }
 type Least = typeof LEAST
 /** Room for about three lines: the card and three earlier notes, or three commits. Room left over fills these first. */
 const COMFORT: Least = { ...LEAST, notes: { w: 230, h: HEAD + 84 + 4 + 3 * 19 }, changes: { w: 200, h: 33 + 2 * 17 } }
+/** The comfortable sizes for the arrangement being made: the notes taller when their counts take two lines. */
+let comfort: Least = COMFORT
 
 const cardOf = (box: Dims): number => (box.h - HEAD >= 84 + NOTE_LINE ? 84 : 70)
 /** A wide notes cell has the earlier notes beside the card instead of under it. */
@@ -878,12 +1016,17 @@ function noteLines(box: Dims): number {
 /** How many commits the changes cell has room for, in one column. */
 const changeLines = (box: Dims): number => (box.h < 33 ? 0 : Math.floor((box.h - 33) / CHANGE_LINE) + 1)
 /** The size the big crab is drawn at in a cell, in screen pixels to its pixel (as `idleCrab` sizes it). */
-const crabSize = (box: Dims): number =>
-  Math.min(10, Math.floor(Math.min((box.w * ZOOM - 4) / (BIG.cols + 2), (box.h * ZOOM - 8) / (BIG.rows + 2))))
+const crabSize = (box: Dims): number => {
+  const sized = (under: number) =>
+    Math.min(10, Math.floor(Math.min((box.w * ZOOM - 4) / (BIG.cols + POCKET_U.cols), (box.h * ZOOM - 8 - under) / (BIG.rows + POCKET_U.rows))))
+  // With the time together under the pocket, or at the smallest size without it.
+  const u = sized(TOGETHER_H * ZOOM)
+  return u >= 4 ? u : Math.min(3, sized(0))
+}
 /** The cell the big crab takes at size `u`. */
 const crabCell = (u: number): Dims => ({
-  w: Math.ceil(((BIG.cols + 2) * u + 4) / ZOOM) + 1,
-  h: Math.ceil(((BIG.rows + 2) * u + 8) / ZOOM) + 1,
+  w: Math.ceil(((BIG.cols + POCKET_U.cols) * u + 4) / ZOOM) + 1,
+  h: Math.ceil(((BIG.rows + POCKET_U.rows) * u + 8) / ZOOM) + 1 + (u > 3 ? TOGETHER_H : 0),
 })
 
 const has = (t: Tree, cell: Cell): boolean => (typeof t === 'string' ? t === cell : t.kids.some(kid => has(kid, cell)))
@@ -921,7 +1064,7 @@ function split(t: Tree, box: Box, side: number, crab: Dims, least: Least, out: P
   // First each text branch up to about three lines, in turn, then the rest shared by weight.
   t.kids.forEach((kid, i) => {
     if (fixed[i] || least === SQUEEZED) return
-    const more = Math.min(extra, Math.max(0, need(kid, axis, crab, COMFORT) - sizes[i]!))
+    const more = Math.min(extra, Math.max(0, need(kid, axis, crab, comfort) - sizes[i]!))
     sizes[i]! += more
     extra -= more
   })
@@ -956,7 +1099,7 @@ function worth(cells: Partial<Record<Cell, Box>>): number {
   if (changes) v += lines(changeLines(changes), 30, 10) + 0.05 * Math.min(changes.w, 420)
   if (crab) {
     const u = crabSize(crab)
-    v += 40 * Math.min(5, u) + 3 * Math.max(0, Math.min(8, u) - 5) - (Math.max(crab.w, crab.h) > 2.2 * Math.min(crab.w, crab.h) ? 10 : 0)
+    v += 40 * Math.min(5, u) + 12 * Math.max(0, Math.min(8, u) - 5) - (Math.max(crab.w, crab.h) > 2.2 * Math.min(crab.w, crab.h) ? 10 : 0)
   }
   return v
 }
@@ -971,8 +1114,8 @@ const STAY = 12
  * The best of the arrangements for a `width` by `height` room, cells placed from 0, 0. The four cells if they fit;
  * then without the crab; then without the changes; then the colony and a line of counts.
  */
-export function arrange(width: number, height: number): Arrangement {
-  const key = `${width}x${height} ${lastPick}`
+export function arrange(width: number, height: number, countsTaller = 0): Arrangement {
+  const key = `${width}x${height}+${countsTaller} ${lastPick}`
   const known = arranged.get(key)
   if (known) {
     lastPick = known.name
@@ -984,7 +1127,7 @@ export function arrange(width: number, height: number): Arrangement {
   const narrow = (most: number, least: number) => Math.max(least, Math.min(most, width))
   const fit: Least = {
     ...LEAST,
-    notes: { ...LEAST.notes, w: narrow(LEAST.notes.w, SQUEEZED.notes.w) },
+    notes: { h: LEAST.notes.h + countsTaller, w: narrow(LEAST.notes.w, SQUEEZED.notes.w) },
     changes: { ...LEAST.changes, w: narrow(LEAST.changes.w, SQUEEZED.notes.w) },
   }
   const tries: [drop: Cell[], least: Least][] = [
@@ -993,6 +1136,7 @@ export function arrange(width: number, height: number): Arrangement {
     [['crab', 'changes'], fit],
     [['crab', 'changes'], SQUEEZED],
   ]
+  comfort = { ...COMFORT, notes: { ...COMFORT.notes, h: COMFORT.notes.h + countsTaller } }
   let best: (Arrangement & { score: number }) | undefined
   for (const [drop, least] of tries) {
     for (const [name, full] of Object.entries(ARRANGEMENTS)) {
@@ -1020,22 +1164,43 @@ export function arrange(width: number, height: number): Arrangement {
   return pick
 }
 
-/** The notes cell: its heading and the counts, what is used now and why, and the notes used before it. */
-/** Whether the notes section's top line takes the note count too, and then the NOTES heading, in `w` units. */
-function notesFit(scene: Scene, w: number): { withNotes: boolean; isTight: boolean; named: boolean } {
-  const isTight = totalsWidth(scene, true) > w - 4
-  const withNotes = totalsWidth(scene, true, isTight) <= w - 4
-  return { withNotes, isTight: withNotes && isTight, named: spellWidth('NOTES', 1.2) + 14 + totalsWidth(scene, withNotes, withNotes && isTight) <= w }
+/** How the notes section's top line fits in `w` units: which form of the counts, and whether the NOTES heading leads. */
+function notesFit(scene: Scene, w: number): CountsForm {
+  // The NOTES heading always leads. The first that fits: the counts on its line; the same shortened; on two lines
+  // beside it; the used count beside it and the rest below from the left; on two lines under it.
+  const lead = spellWidth('NOTES', SECTION) + 14
+  const fits = (form: CountsForm): boolean => {
+    const [first, second] = countLines(scene, form).map(line => lineWidth(line, form.isShort ? 7 : 12))
+    if (form.place === 'row' || form.place === 'beside') return lead + Math.max(first!, second ?? 0) <= w - 4
+    if (form.place === 'wrap') return lead + first! <= w - 4 && second! <= w - 4
+    return Math.max(first!, second!) <= w - 4
+  }
+  const tries: CountsForm[] = [
+    { place: 'row', isShort: false },
+    { place: 'row', isShort: true },
+    { place: 'beside', isShort: false },
+    { place: 'beside', isShort: true },
+    { place: 'wrap', isShort: false },
+    { place: 'wrap', isShort: true },
+    { place: 'under', isShort: false },
+  ]
+  return tries.find(fits) ?? { place: 'under', isShort: true }
 }
 
+/** The notes cell: its heading and the counts, what is used now and why, and the notes used before it. */
 function notesCell(graph: Graph, scene: Scene, box: Box): string {
   // The counts, the repository's note count first; then the NOTES heading where there is room left for it.
-  const { withNotes, isTight, named } = notesFit(scene, box.w)
-  // Without the heading the counts start at the left, so a font wider than reckoned runs into room, not off the edge.
-  const counts = named
-    ? totals(scene, box.x + box.w - 2, box.y + 12, withNotes, isTight)
-    : totals(scene, box.x + 2 + totalsWidth(scene, withNotes, isTight), box.y + 12, withNotes, isTight)
-  let out = (named ? heading(box.x + 2, box.y + 12, 'NOTES', 1.2, LIGHT) : '') + counts
+  const form = notesFit(scene, box.w)
+  const gap = form.isShort ? 7 : 12
+  let out = heading(box.x + 2, box.y + 12, 'NOTES', SECTION, LIGHT)
+  countLines(scene, form).forEach((line, k) => {
+    // The counts lean right, every line ending at the right edge, while the heading keeps the left.
+    const end = box.x + box.w - 2
+    out += totals(line, end, box.y + 12 + (k + (form.place === 'under' ? 1 : 0)) * COUNTS_LINE, gap)
+  })
+  // Counts on more lines push the rest down.
+  const extra = countsExtra(form) * COUNTS_LINE
+  box = { ...box, y: box.y + extra, h: box.h - extra }
   const top = box.y + HEAD
   if (box.h < HEAD + 70) {
     // Room for one line only: what is used now.
@@ -1063,10 +1228,10 @@ function notesCell(graph: Graph, scene: Scene, box: Box): string {
 
 /** The changes cell: its heading and whether the notes are saved, then the last commits, in two columns when wide. */
 function changesCell(scene: Scene, box: Box): string {
-  let out = heading(box.x + 2, box.y + 12, 'CHANGES', 1.2, LIGHT)
+  let out = heading(box.x + 2, box.y + 12, 'CHANGES', SECTION, LIGHT)
   if (scene.fresh) {
     const { text, isStale } = scene.fresh
-    const shown = cut(text, Math.floor((box.w - spellWidth('CHANGES', 1.2) - 14) / 5.9))
+    const shown = cut(text, Math.floor((box.w - spellWidth('CHANGES', SECTION) - 14) / 5.9))
     out += words(box.x + box.w - 2, box.y + 12, shown, 11, isStale ? '#ffb454' : '#a6ec6c', `text-anchor="end"${isStale ? ' font-weight="700"' : ''}`, text)
   }
   const list = scene.changes ?? []
@@ -1104,36 +1269,60 @@ function drawAt(graph: Graph, scene: Scene, coarse: number): string {
   const parts = scene.usage ?? []
   const partWidth = (part: UsagePart): number =>
     spellWidth(part.label.toUpperCase(), 1.2) + 5 + part.value.length * 8.5 + (part.detail ? 4 + part.detail.length * 6.6 : 0)
-  const lines: UsagePart[][] = []
-  let used = 0
-  for (const part of parts) {
-    const last = lines[lines.length - 1]
-    if (last && used + 14 + partWidth(part) <= W - 4) {
-      last.push(part)
-      used += 14 + partWidth(part)
-    } else {
-      lines.push([part])
-      used = partWidth(part)
-    }
+  // All on one line; else the first two on the first line and the rest on the second; else one a line.
+  const lineW = (line: UsagePart[]): number => line.reduce((sum, part, i) => sum + partWidth(part) + (i ? 14 : 0), 0)
+  const lines: UsagePart[][] =
+    lineW(parts) <= W - 4
+      ? [parts]
+      : lineW(parts.slice(0, 2)) <= W - 4 && lineW(parts.slice(2)) <= W - 4
+        ? [parts.slice(0, 2), parts.slice(2)].filter(line => line.length)
+        : parts.map(part => [part])
+  // A reading set from its left at `x`, or ending at the right edge: there the value is anchored at its end, so the
+  // edge is exact whatever the font, and the label goes before it by the value's reckoned width.
+  const reading = (part: UsagePart, y: number, x: number | 'right'): string => {
+    const label = part.label.toUpperCase()
+    const labelW = spellWidth(label, 1.2) + 5
+    const detail = part.detail ? `<tspan dx="4" font-weight="400" font-size="11" fill="${SOFT}">${esc(part.detail)}</tspan>` : ''
+    const left = x === 'right' ? W - 2 - partWidth(part) : x
+    const value = x === 'right' ? `x="${n(W - 2)}" text-anchor="end"` : `x="${n(left + labelW)}"`
+    return (
+      heading(left, y, label, 1.2, part.isHigh ? '#ffb454' : LIGHT) +
+      `<text ${value} y="${y}" font-size="11.5" font-weight="700" fill="${part.isHigh ? '#ffb454' : INK}">${esc(part.value)}${detail}</text>`
+    )
   }
+  // One line: the first at the left, the last at the right, one between in the middle of the pane (kept clear of
+  // both). Two lines: the first line spread the same way, the second at the right. More: every line at the right.
   lines.forEach((line, k) => {
     const y = 34 + k * 15
-    let x = 2
-    for (const part of line) {
-      const label = part.label.toUpperCase()
-      out += heading(x, y, label, 1.2, part.isHigh ? '#ffb454' : LIGHT)
-      x += spellWidth(label, 1.2) + 5
-      const detail = part.detail ? `<tspan dx="4" font-weight="400" font-size="11" fill="${SOFT}">${esc(part.detail)}</tspan>` : ''
-      out += `<text x="${n(x)}" y="${y}" font-size="11.5" font-weight="700" fill="${part.isHigh ? '#ffb454' : INK}">${esc(part.value)}${detail}</text>`
-      x += partWidth(part) - spellWidth(label, 1.2) - 5 + 14
+    const spread = (lines.length === 1 || (lines.length === 2 && k === 0)) && line.length > 1
+    if (!spread) {
+      let x = W - 2 - lineW(line)
+      line.forEach((part, i) => {
+        out += reading(part, y, i === line.length - 1 ? 'right' : x)
+        x += partWidth(part) + 14
+      })
+      return
+    }
+    const first = line[0]!
+    const last = line[line.length - 1]!
+    out += reading(first, y, 2) + reading(last, y, 'right')
+    const from = 2 + partWidth(first) + 14
+    const until = W - 2 - partWidth(last) - 14
+    const middle = line.slice(1, -1)
+    const middleW = middle.reduce((sum, part, i) => sum + partWidth(part) + (i ? 14 : 0), 0)
+    let x = Math.min(Math.max(from, (W - middleW) / 2), Math.max(from, until - middleW))
+    for (const part of middle) {
+      out += reading(part, y, x)
+      x += partWidth(part) + 14
     }
   })
   const top = 24 + lines.length * 15
-  const { cells } = arrange(W, H - top)
+  // Counts on more lines need the notes section taller (reckoned at the full width, which is what narrow panes give it).
+  const { cells } = arrange(W, H - top, countsExtra(notesFit(scene, W)) * COUNTS_LINE)
   const at = (box: Box): Box => ({ ...box, y: box.y + top })
   const count = scene.notes === undefined ? 'checking…' : `${scene.notes} notes`
   // The note count goes with the other counts in the notes section where it fits there; else it stays up here.
-  const countsBelow = cells.notes !== undefined && notesFit(scene, cells.notes.w).withNotes
+  const countsBelow = cells.notes !== undefined
   const saved = scene.fresh && !cells.changes && W >= 340
     ? ` · <tspan fill="${scene.fresh.isStale ? '#ffb454' : '#a6ec6c'}"${scene.fresh.isStale ? ' font-weight="700"' : ''}>${esc(scene.fresh.text)}</tspan>`
     : ''
@@ -1148,6 +1337,7 @@ function drawAt(graph: Graph, scene: Scene, coarse: number): string {
   // Whether the notes are saved stands in the changes cell; without one, beside the count when there is room.
   const counted = countsBelow ? saved.replace(/^ · /, '') : `${esc(count)}${saved}`
   if (counted) out += `<text x="${W - 2}" y="16" font-size="11" fill="${SOFT}" text-anchor="end">${counted}</text>`
+  else out += palTag(scene, W, canSpell(scene.title) ? spellWidth(scene.title, 1.8) : scene.title.length * 9)
   out += colony(graph, scene, at(cells.graph!), coarse)
   if (cells.crab) out += idleCrab(graph, scene, at(cells.crab), 'middle')
   if (cells.notes) out += notesCell(graph, scene, at(cells.notes))

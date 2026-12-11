@@ -17,13 +17,13 @@ repositories. It is a separate add-on: Myco Notes stays agent-neutral and does n
 ## What it shows
 | Tab | What is there |
 |---|---|
-| **Map** | Four sections. The **map**: one mycelium strand per area of your notes (`area:` in a note's header, else its folder), with the best-linked and used notes on it. **Notes**: the note in use, what you asked and the step behind it, earlier notes fading with age, and the counts. **Changes**: whether the notes are committed and the latest commits. Your **Myco-Pal**, the big crab: your co-pal while Claude works. Under the title, your plan's **5H** and **7D** limits (how much is used and when each resets) and whether the prompt **cache** is hot, warm (with the time it stays warm) or cold; amber when a limit is at 80% or the cache has gone cold. |
+| **Map** | Four sections. The **map**: one mycelium strand per area of your notes (`area:` in a note's header, else its folder), with the best-linked and used notes on it. **Notes**: the note in use, what you asked and the step behind it, earlier notes fading with age, and the counts. **Changes**: whether the notes are committed and the latest commits. Your **Myco-Pal**, the big crab, in its pocket: your co-pal while Claude works. Beside the title, your Myco-Pal's name with a tag that changes daily ("w/", "ft.", "starring"…), or "via MYCO-PANEL" when it has none. Under the title, your plan's **5H** and **7D** limits (how much is used and when each resets) and whether the prompt **cache** is hot, warm (with the time it stays warm) or cold; amber when a limit is at 80% or the cache has gone cold. |
 | **Tools** | Your Myco-Pal's name in pixel letters, with **Edit** to rename it and pick how it goes by (she, he, they or it). Buttons for the upkeep of the notes (update, review, audit, sort inbox, health check, wrap up), each putting a request in your message box for you to send; links to your served notes map, if you give its address. |
 | **To look at** | Uncommitted notes, a missing sync-log line, passed follow-up and review dates, missing references, other lint warnings, unsorted inbox entries. **Fix these…** puts a request in your message box. Nothing is sent until you send it. |
 | **Used** | The notes this session read, edited or searched, grouped under the request they served. |
 | **Changes** | The last 40 commits with their age. |
 
-The layout follows the pane: tall, short, narrow or wide. On the Map tab the map is always at the top left and your Myco-Pal at the bottom right; the map stays about square, your Myco-Pal too, and the two text sections take whatever shape is left, gaining lines as they grow. Where all four do not fit, your Myco-Pal goes first, then the changes. A narrow pane shortens two tab names to **Look** and **Log**.
+The layout follows the pane: tall, short, narrow or wide. On the Map tab the map is always at the top left and your Myco-Pal at the bottom right; the map stays about square, your Myco-Pal too, and the two text sections take whatever shape is left, gaining lines as they grow. Where all four do not fit, your Myco-Pal goes first, then the changes. A narrow pane shortens two tab names to **Look** and **Log**, and a narrower one drops the Used count and then the ↻, so the tabs stay on one row.
 
 ![The map in a wide pane: the map kept square at the left, the notes at the top right, the changes and the big crab under them](assets/wide.png)
 
@@ -45,6 +45,11 @@ Another mod that draws the working line itself (such as a skin) may hide the nam
 
 While Claude runs commands it changes what it is doing every ten seconds or so (the watering can, the laptop, the
 gear and more), each one got out from under its cap. Now and then, at rest, it does something else under there.
+
+On the map your Myco-Pal lives in a **pocket**: a rounded sponge shell in the map's colors, two mushrooms sprouting from
+its top, three mushroom-cap buttons under its screen. Behind it on the screen is the map around where the small crab
+stands, magnified and out of focus in big soft pixels, so it moves with the walk. Press the big middle button and it
+waves. Under the pocket, how long you have been together this session. There may be other things to find.
 
 ## You need
 - Claude Code 2.1.337 or later (picture buttons, scrolling lists, note links).

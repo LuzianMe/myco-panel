@@ -26,7 +26,7 @@ import {
   isAtLeast,
 } from './notes'
 import { cells } from './cells'
-import { mapCrab, SOFT, type UsagePart, areasOf, cut, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
+import { mapButton, mapCrab, SOFT, type UsagePart, areasOf, cut, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
 import { SCRATCH_S, canSpell, type Clock, type Pose } from './pixel'
 import { changePages, drawBuddy, drawPalName, drawIcon, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
@@ -51,6 +51,18 @@ const namingAtom = atom({ plugin: 'myco-panel', key: 'isNamingPal' } as const, f
 const palAtom = atom({ plugin: 'myco-panel', key: 'palName' } as const, '', { shape: 'pal-1' })
 const pronounAtom = atom({ plugin: 'myco-panel', key: 'palPronoun' } as const, '', { shape: 'pronoun-1' })
 // Bumped when Claude Code reports new usage figures, and each minute while the prompt cache cools, to redraw the line.
+/** When the session started, for the time together under the pocket. */
+let startedAt = 0
+/** When the pocket's big button was last pressed: your Myco-Pal waves for a few seconds. */
+let wavedAt = 0
+const WAVE_MS = 3500
+const waveAtom = atom({ plugin: 'myco-panel', key: 'wave' } as const, 0, { shape: 'wave-1' })
+/** "2h 14m", "14m", or "just now". */
+const togetherText = (ms: number): string => {
+  const minutes = Math.floor(ms / 60_000)
+  if (minutes < 1) return 'just now'
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+}
 const usageTickAtom = atom({ plugin: 'myco-panel', key: 'usageTick' } as const, 0, { shape: 'usage-tick-1' })
 const editingAtom = atom({ plugin: 'myco-panel', key: 'isEditingMap' } as const, false, { shape: 'editing-1' })
 const errorAtom = atom({ plugin: 'myco-panel', key: 'setupError' } as const, '', { shape: 'error-1' })
@@ -510,6 +522,7 @@ export const register: Register = (on, options) => {
   installMap = typeof options.mapUrl === 'string' && /^https?:\/\//.test(options.mapUrl.trim()) ? options.mapUrl.trim() : ''
 
   on('session.start', async ($, e, next) => {
+    if (!startedAt) startedAt = await $.clock.now()
     if (!isScratchPlanned) {
       isScratchPlanned = true
       planScratch($)
@@ -679,6 +692,11 @@ export const register: Register = (on, options) => {
   on('ui.message', async ($, e) => {
     if (e.element === 'focus' && e.data === 'back') await back($)
     if ((e.element === 'funguy-map' || e.element === 'funguy') && e.data === 'poke') await pokeFunguy($)
+    if (e.element === 'pocket-button' && e.data === 'wave') {
+      wavedAt = await $.clock.now()
+      await update($, waveAtom, k => k + 1)
+      $.clock.after(WAVE_MS + 100, () => void update($, waveAtom, k => k + 1))
+    }
     return {}
   })
 
@@ -720,7 +738,8 @@ export const register: Register = (on, options) => {
         $.clock.after(60_000, async () => {
           if ((await read($, endedAtom)) !== at) return
           await update($, usageTickAtom, n => n + 1)
-          if ((await $.clock.now()) - at < CACHE_WARM_MS + 60_000) tick()
+          // On past the cache going cold: the time together under the pocket counts on too.
+          tick()
         })
       }
       tick()
@@ -864,7 +883,14 @@ export const register: Register = (on, options) => {
     // Older engines: plain buttons and pages, as in 0.9.1.
     const isNewEngine = await canDrawCards($)
     const scrolls = isTerminal && isNewEngine
-    const tabNames = isTerminal && cellsFor(fullNames) > columns ? bareNames : fullNames
+    // On the desktop a button is about 7.3 pixels a letter and 30 of padding, 8 between buttons; the ↻ about 36 with
+    // its gap. Too wide for one row: the used count goes first, then the ↻ (a turn's end refreshes anyway), so the
+    // tabs never wrap a lone button onto a second row.
+    const deskPx = (names: Record<string, string>) => Object.values(names).reduce((sum, one) => sum + one.length * 7.3 + 38, -8)
+    const deskRoom = columns * COLUMN_PX - 24
+    const deskNames = deskPx(fullNames) + 36 <= deskRoom ? fullNames : { ...fullNames, used: 'Used' }
+    const hasRefresh = isTerminal || deskPx(deskNames) + 36 <= deskRoom
+    const tabNames = isTerminal ? (cellsFor(fullNames) > columns ? bareNames : fullNames) : deskNames
     const tabRows = isTerminal && cellsFor(tabNames) > columns ? 2 : 1
     lastSize = `${columns} columns, ${rows} rows, ${e.props.placement}, on ${e.surface}`
 
@@ -899,8 +925,10 @@ export const register: Register = (on, options) => {
       // ago and the crab steps back. What changed meanwhile shows when it stops.
       const activity = isRunning ? await read($, activityAtom) : 'thinking'
       const typing = await read($, typingAtom)
-      const isReady = await read($, readyAtom)
-      const shape = `${width}x${height} ${isRunning} ${activity} ${usageLine.map(one => one.value + one.detail).join()}`
+      await read($, waveAtom)
+      const isReady = (await read($, readyAtom)) || now - wavedAt < WAVE_MS
+      const together = startedAt ? togetherText(now - startedAt) : undefined
+      const shape = `${width}x${height} ${isRunning} ${activity} ${usageLine.map(one => one.value + one.detail).join()} ${together}`
       const isWalking = !isStill && rest > now
       const map =
         isWalking && held?.until === rest && held.shape === shape
@@ -914,6 +942,8 @@ export const register: Register = (on, options) => {
             toolOut: isRunning ? toolOutAt(activity, now) : undefined,
             scratch: scratchAt(await read($, scratchAtom), now, isRunning),
             usage: usageLine,
+            pal: (await palFirstOf($)) && palName,
+            together,
             isStill,
             endedAt: endedAt || undefined,
             width,
@@ -950,10 +980,17 @@ export const register: Register = (on, options) => {
             <Box
               key="funguy-spot"
               position="absolute"
-              top={Math.round(mapCrab.top / ROW_PX)}
+              top={Math.max(0, Math.min(Math.round(mapCrab.top / ROW_PX), Math.floor(height / ROW_PX) - Math.round(mapCrab.height / ROW_PX)))}
               left={Math.round(mapCrab.left / COLUMN_PX)}
             >
               {Client ? <Client key="funguy-map" module="./poke.tsx" width={Math.round(mapCrab.width / COLUMN_PX)} height={Math.round(mapCrab.height / ROW_PX)} /> : null}
+            </Box>
+          ) : null}
+          {/* Over the pocket's big button: a press and your Myco-Pal waves. */}
+          {mapButton && Client ? (
+            // Kept inside the drawing: rounded past its last row, the area would make the pane scroll.
+            <Box key="pocket-spot" position="absolute" top={Math.min(Math.round(mapButton.top / ROW_PX), Math.floor(height / ROW_PX) - 1)} left={Math.round(mapButton.left / COLUMN_PX)}>
+              <Client key="pocket-button" module="./wave.tsx" width={Math.max(1, Math.round(mapButton.width / COLUMN_PX))} height={Math.max(1, Math.round(mapButton.height / ROW_PX))} />
             </Box>
           ) : null}
           {/* While the crab waits: a cell that hears the window coming back into focus. */}
@@ -1353,7 +1390,7 @@ export const register: Register = (on, options) => {
           {tab('look', tabNames.look)}
           {tab('used', tabNames.used)}
           {tab('changes', tabNames.changes)}
-          <Button key="refresh" plain dimColor label="↻" onPress={async () => (await back($), refresh($))} />
+          {hasRefresh ? <Button key="refresh" plain dimColor label="↻" onPress={async () => (await back($), refresh($))} /> : null}
         </Box>
         {status?.problem ? <Text color="warning">{status.problem}</Text> : null}
         {spinner}

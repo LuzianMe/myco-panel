@@ -1400,3 +1400,92 @@ export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timelin
     })
     .join('')
 }
+
+/** Rows of the pocket's shell above the screen (a mushroom sprouts from its top edge), and below it (the buttons). */
+const POCKET_TOP = 9
+const POCKET_BOTTOM = 11
+const POCKET_SIDE = 5
+
+/** How big the pocket is around a screen of `sw` by `sh` pocket pixels. */
+export const pocketSize = (sw: number, sh: number): { cols: number; rows: number } => ({
+  cols: sw + 2 * POCKET_SIDE,
+  rows: POCKET_TOP + sh + POCKET_BOTTOM,
+})
+
+/**
+ * Your Myco-Pal's pocket home: a sponge shell in the map's colors with a mushroom sprouting from its top, a dark screen
+ * with a mycelium mat for a floor, and three mushroom-cap buttons. `sw`, `sh` are the screen in pocket pixels of
+ * `d` screen pixels; the screen's top left is at pocket pixel (POCKET_SIDE, POCKET_TOP).
+ */
+export function pocket(
+  x: number,
+  y: number,
+  sw: number,
+  sh: number,
+  d: number,
+): { svg: string; screen: { x: number; y: number }; button: { x: number; y: number; w: number; h: number } } {
+  const { cols, rows } = pocketSize(sw, sh)
+  const shellTop = 4
+  // 0 edge, 1 sponge, 2 pore, 3 lit edge, 4 shade and bezel, 5 screen, 6 hyphae, 7 cap, 8 spot, 9 stem
+  const colors = ['#2a130c', CORAL, PORE, LIP, DEEP, GROUND, '#3b4a3a', LIGHT, CREAM, '#e9d6bf']
+  const bits: Bits = new Map()
+  // Well rounded, like a pocket pet's shell.
+  const cut = [7, 5, 3, 2, 1, 1]
+  const isShell = (i: number, j: number): boolean => {
+    if (i < 0 || i >= cols || j < shellTop || j >= rows) return false
+    const top = j - shellTop
+    const bottom = rows - 1 - j
+    const edge = Math.min(top, bottom)
+    const inset = edge < cut.length ? cut[edge]! : 0
+    return i >= inset && i < cols - inset
+  }
+  for (let j = shellTop; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      if (!isShell(i, j)) continue
+      const isEdge = !isShell(i - 1, j) || !isShell(i + 1, j) || !isShell(i, j - 1) || !isShell(i, j + 1)
+      if (isEdge) set(bits, i, j, 0)
+      else if (!isShell(i, j - 2) || !isShell(i - 2, j)) set(bits, i, j, 3)
+      else if (!isShell(i, j + 2) || !isShell(i + 2, j)) set(bits, i, j, 4)
+      else set(bits, i, j, noise(i * 31.7 + j * 7.3) < 0.13 ? 2 : 1)
+    }
+  // The screen, set into a bezel, its corners rounded; mycelium along its floor, a few threads reaching up.
+  const [sx, sy] = [POCKET_SIDE, POCKET_TOP]
+  for (let j = sy - 2; j <= sy + sh + 1; j++) for (let i = sx - 2; i <= sx + sw + 1; i++) set(bits, i, j, j === sy - 2 || i === sx - 2 ? 0 : 4)
+  for (let j = sy; j < sy + sh; j++)
+    for (let i = sx; i < sx + sw; i++) {
+      const isCorner = (i === sx || i === sx + sw - 1) && (j === sy || j === sy + sh - 1)
+      if (!isCorner) set(bits, i, j, 5)
+    }
+  for (let i = sx + 1; i < sx + sw - 1; i++) set(bits, i, sy + sh - 1, 6)
+  // A mushroom cap of `half` either side of column `c`, its top at row `top`, with a stem below and a dark rim.
+  const mushroom = (c: number, top: number, half: number, stem: number) => {
+    const cap: [number, number][] = []
+    for (let i = c - half + 1; i <= c + half - 1; i++) cap.push([i, top])
+    for (let i = c - half; i <= c + half; i++) cap.push([i, top + 1])
+    const all: [number, number][] = [...cap]
+    for (let k = 0; k < stem; k++) all.push([c, top + 2 + k])
+    const inside = new Set(all.map(([i, j]) => j * WIDE + i))
+    for (const [i, j] of all)
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const)
+        if (!inside.has((j + dj) * WIDE + i + di) && !(dj === 1 && j >= top + 1 + stem)) set(bits, i + di, j + dj, 0)
+    for (const [i, j] of cap) set(bits, i, j, 7)
+    set(bits, c - (half > 1 ? 1 : 0), top, 8)
+    if (half > 2) set(bits, c + 1, top + 1, 8)
+    for (let k = 0; k < stem; k++) set(bits, c, top + 2 + k, 9)
+  }
+  // The buttons: three caps under the screen, the middle one bigger.
+  const mid = Math.floor(cols / 2)
+  const by = sy + sh + 4
+  mushroom(mid - 10, by + 1, 3, 2)
+  mushroom(mid, by, 4, 3)
+  mushroom(mid + 10, by + 1, 3, 2)
+  // A little mushroom sprouting from the shell's top, toward the right, and a smaller one beside it.
+  mushroom(cols - 10, shellTop - 4, 3, 2)
+  mushroom(cols - 16, shellTop - 3, 2, 1)
+  return {
+    svg: paint(bits, colors, x, y, d),
+    screen: { x: x + sx * d, y: y + sy * d },
+    // The big middle button, its rim included.
+    button: { x: x + (mid - 5) * d, y: y + (by - 1) * d, w: 11 * d, h: 7 * d },
+  }
+}
