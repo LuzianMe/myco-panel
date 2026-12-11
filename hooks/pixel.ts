@@ -886,6 +886,9 @@ const SCRIPTS: Record<Motion, Script> = {
   typing: {
     face: [['down', 1.3], ['downLeft', 0.5], ['down', 1.0], ['closed', 0.12], ['down', 0.6], ['happy', 0.7]],
     body: [[0, 0, 2.6], [0, -1, 0.25], [0, 0, 1.37]],
+    // The legs hop with it: left behind on the floor, a gap opened under the laptop.
+    legsA: [[0, 2.6], [-1, 0.25], [0, 1.37]],
+    legsB: [[0, 2.6], [-1, 0.25], [0, 1.37]],
     armL: [[0, -1, 0.18], [0, 0, 0.18]],
     armR: [[0, 0, 0.18], [0, -1, 0.18]],
   },
