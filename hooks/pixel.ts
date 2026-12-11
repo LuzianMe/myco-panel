@@ -268,7 +268,8 @@ export const PLACES = SOAKS.length
 export function soaked(colors: string[]): Palette {
   const palette = startPalette()
   palette.legs = [...palette.legs]
-  colors.forEach((color, k) => SOAKS[k % SOAKS.length]!(palette, color))
+  // An empty one is a place left as it was (a step that was no landing).
+  colors.forEach((color, k) => color && SOAKS[k % SOAKS.length]!(palette, color))
   return palette
 }
 
@@ -968,17 +969,14 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     const RINGS = 5
     const CREEP = 1400
     const FADE = 1300
-    const LONG = CREEP + FADE + 1000
-    // Each colour fades in from when it was soaked up, carried on across later landings until it is done.
+    // Each colour fades in from when it was soaked up. A place painted twice gets both, the older on top, so
+    // it shows the first colour till the first landing, the second till the second, then the last.
     const looks = glow.history.map(one => colorsOf(soaked(one.landed)))
-    const now = glow.history[glow.history.length - 1]!.t
-    const fresh = new Map<number, { old: string; start: number }>()
+    const fresh = new Map<number, { old: string; start: number }[]>()
     for (const k of keys) {
-      for (let j = looks.length - 1; j > 0; j--) {
-        if (looks[j]![k] === looks[j - 1]![k]) continue
-        if (glow.history[j]!.t + LONG > now) fresh.set(code(k), { old: looks[j - 1]![k]!, start: glow.history[j]!.t })
-        break
-      }
+      const changes: { old: string; start: number }[] = []
+      for (let j = looks.length - 1; j > 0; j--) if (looks[j]![k] !== looks[j - 1]![k]) changes.push({ old: looks[j - 1]![k]!, start: glow.history[j]!.t })
+      if (changes.length) fresh.set(code(k), changes)
     }
     if (!fresh.size) return (_: Part) => ''
     const all = Object.values(parts).flatMap(one => [...one.bits].filter(([, c]) => fresh.has(c)))
@@ -996,17 +994,24 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     const at = (ms: number) => Math.min(1, Math.max(0, ms / glow.total)).toFixed(4)
     const dur = `dur="${r1(glow.total / 1000)}s" fill="freeze"`
     // A smooth animation's times must run from 0 to exactly 1, or the browser drops it: hold the last value to the end.
-    const smooth = (points: [number, number][]) => {
+    const smooth = (raw: [number, number][]) => {
+      // Begun before this drawing (a landing a moment ago): start from where it has got to by now.
+      const k0 = raw.findIndex(([ms]) => ms > 0)
+      const points: [number, number][] =
+        k0 > 0
+          ? [[0, (() => { const [a, b] = [raw[k0 - 1]!, raw[k0]!]; return Number((a[1] + ((b[1] - a[1]) * (0 - a[0])) / (b[0] - a[0] || 1)).toFixed(3)) })()], ...raw.slice(k0)]
+          : k0 < 0 ? [[0, raw[raw.length - 1]![1]]] : raw
       const all = [...points.map(([ms, v]) => [Number(at(ms)), v] as [number, number]), [1, points[points.length - 1]![1]] as [number, number]]
       const kept = all.filter((one, k) => k === 0 || one[0] > all[k - 1]![0] || k === all.length - 1).filter((one, k, list) => k === list.length - 1 || one[0] < list[k + 1]![0] || k === 0)
       return `values="${kept.map(one => one[1]).join(';')}" keyTimes="${kept.map(one => one[0].toFixed(4)).join(';')}"`
     }
-    const oldPalette = [GROUND, ...keys.map(k => fresh.get(code(k))?.old ?? GROUND)]
     return (one: Part) => {
       let out = ''
-      for (const [c, { start }] of fresh) {
+      for (const [c, changes] of fresh) for (const { old, start } of changes) {
         const mine = [...one.bits].filter(([, cc]) => cc === c)
         if (!mine.length) continue
+        const oldPalette: string[] = []
+        oldPalette[c] = old
         const seed = seeds.get(c)!
         for (let ring = 0; ring < RINGS; ring++) {
           const bits: Bits = new Map()
@@ -1015,11 +1020,11 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
             if (Math.min(RINGS - 1, Math.floor(d * RINGS)) === ring) bits.set(key, c)
           }
           const from = start + (ring * CREEP) / RINGS
-          if (bits.size) out += `<g><animate attributeName="opacity" ${smooth([[0, 1], [from, 1], [from + FADE, 0]])} ${dur}/>${paint(bits, oldPalette, x - u, y - u, u)}</g>`
+          if (bits.size) out += `<g><animate attributeName="opacity" ${smooth([[Math.min(-1, from - 1), 1], [from, 1], [from + FADE, 0]])} ${dur}/>${paint(bits, oldPalette, x - u, y - u, u)}</g>`
         }
         const lit: Bits = new Map(mine.map(([key]) => [key, 0]))
         const f = start + CREEP + FADE - 500
-        out += `<g opacity="0"><animate attributeName="opacity" ${smooth([[0, 0], [f, 0], [f + 400, 0.5], [f + 1000, 0]])} ${dur}/>${paint(lit, ['#fff6e0'], x - u, y - u, u)}</g>`
+        out += `<g opacity="0"><animate attributeName="opacity" ${smooth([[Math.min(-1, f - 1), 0], [f, 0], [f + 400, 0.5], [f + 1000, 0]])} ${dur}/>${paint(lit, ['#fff6e0'], x - u, y - u, u)}</g>`
       }
       return out
     }
@@ -1623,15 +1628,32 @@ export function bigCrabLooks(x: number, y: number, u: number, pose: Pose, landed
  */
 /** The walk so far (each landing's time and colours), in a walk of `total` ms: for the colours still fading in. */
 type Glow = { history: { t: number; landed: string[] }[]; total: number }
+/** How long a colour takes to seep into your Myco-Pal after a landing, in ms (the creep, the fade and the glow). */
+export const SEEP_MS = 3800
 
 export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timeline: { t: number; landed: string[] }[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName, toolOut?: number, scratch?: number, inPlace = false): string {
-  const steps = loop ? timeline : timeline.slice(0, 1)
+  // Landings before now (t below 0) are still seeping in: the drawing carries on with them, nothing snaps.
+  const past = timeline.filter(one => one.t < 0)
+  const ahead = timeline.filter(one => one.t >= 0)
+  const steps = loop ? ahead : ahead.slice(0, 1)
   // In place (in its pocket) it walks on the spot while the map's crab walks, and stops when that one lands for good.
   const one = (landed: string[], isWalking = false, glow?: Glow) => bigCrab(x, y, u, pose, landed, loop, isWalking ? 'searching' : motion, gaze, toolOut, scratch, inPlace, glow)
-  if (steps.length === 1) return one(steps[0]!.landed)
   // In the pocket the last landing's colour still has to creep in after the walk ends.
-  const total = steps[steps.length - 1]!.t + (inPlace ? 3800 : 0)
+  const total = steps[steps.length - 1]!.t + (inPlace ? SEEP_MS : 0)
+  const glowAt = (k: number): Glow | undefined => (inPlace && (k > 0 || past.length) ? { history: [...past, ...steps.slice(0, k + 1)], total } : undefined)
+  if (steps.length === 1) return one(steps[0]!.landed, false, glowAt(0))
   const at = (t: number) => (t / total).toFixed(4)
+  // In the pocket: drawn once in its colours at the end, each landing's old colour over it, seeping away when it
+  // lands (a crab for each landing made the drawing too long for the app). Walking on the spot till the last.
+  if (inPlace) {
+    const last = steps[steps.length - 1]!
+    const glow = { history: [...past, ...steps], total }
+    const end = at(last.t)
+    return (
+      `<g><animate attributeName="opacity" calcMode="discrete" values="1;0" keyTimes="0;${end}" dur="${r1(total / 1000)}s" fill="freeze"/>${one(last.landed, true, glow)}</g>` +
+      `<g opacity="0"><animate attributeName="opacity" calcMode="discrete" values="0;1" keyTimes="0;${end}" dur="${r1(total / 1000)}s" fill="freeze"/>${one(last.landed, false, glow)}</g>`
+    )
+  }
   return steps
     .map((step, k) => {
       const next = steps[k + 1]
@@ -1641,7 +1663,7 @@ export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timelin
           : next
             ? `values="0;1;0" keyTimes="0;${at(step.t)};${at(next.t)}"`
             : `values="0;1" keyTimes="0;${at(step.t)}"`
-      return `<g opacity="${k === 0 ? 1 : 0}"><animate attributeName="opacity" calcMode="discrete" ${show} dur="${r1(total / 1000)}s" fill="freeze"/>${one(step.landed, inPlace && next !== undefined, inPlace && k > 0 ? { history: steps.slice(0, k + 1), total } : undefined)}</g>`
+      return `<g opacity="${k === 0 ? 1 : 0}"><animate attributeName="opacity" calcMode="discrete" ${show} dur="${r1(total / 1000)}s" fill="freeze"/>${one(step.landed, inPlace && next !== undefined, glowAt(k))}</g>`
     })
     .join('')
 }

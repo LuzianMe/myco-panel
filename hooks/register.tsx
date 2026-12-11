@@ -771,8 +771,9 @@ export const register: Register = (on, options) => {
       // Walking while the map is redrawn on every tool call made it jump and repeat itself.
       const trail = await read($, trailAtom)
       await update($, crabAtom, list => {
-        const out = [...list]
-        for (const to of trail.slice(-WALK_MOST)) if (out[out.length - 1]?.to !== to) out.push({ to, at: at + WALK_WAIT_MS })
+        // Each step numbered for the whole session, so dropping the oldest moves no colour on the crab.
+        const out = list.map((one, k) => (one.n === undefined ? { ...one, n: k } : one))
+        for (const to of trail.slice(-WALK_MOST)) if (out[out.length - 1]?.to !== to) out.push({ to, at: at + WALK_WAIT_MS, n: (out[out.length - 1]?.n ?? -1) + 1 })
         return out.slice(-20)
       })
       // The app restarts the map's animation whenever the pane changes, so the refresh waits until

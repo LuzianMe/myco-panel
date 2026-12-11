@@ -1,7 +1,7 @@
 // Pure: reads links and areas out of note texts, picks what to draw, draws the SVG.
 import type { Graph, GraphNote, Used } from '../types'
 import {
-  BIG, GAZES, bigCrabLooks, bigCrabWalk, eyesAt, CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, type Palette, rooted, settling, shade, spell,
+  BIG, GAZES, SEEP_MS, PLACES, bigCrabLooks, bigCrabWalk, eyesAt, CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, type Palette, rooted, settling, shade, spell,
   spellWidth, sponge, trace, type Bits, type Motion, pocket, pocketSize, walkOf, noise, HARVEST, overgrowth, TOOL_OUT_S,
 } from './pixel'
 
@@ -386,7 +386,7 @@ const POCKET_U = { cols: 2 + 1 + 5, rows: 2 + 1 + 10 }
 
 /** The colony in the latest map drawing, in map units, for the blurred view behind your Myco-Pal in its pocket. */
 let backdrop:
-  | { threads: { color: string; bits: Bits }[]; dots: { x: number; y: number; r: number; color: string }[]; at: Dot; route?: { t: number; p: Dot }[] }
+  | { threads: { color: string; bits: Bits }[]; dots: { x: number; y: number; r: number; color: string }[]; at: Dot; route?: { t: number; p: Dot }[]; landings?: Landing[] }
   | undefined
 
 /** How much the view in the pocket magnifies the map. */
@@ -568,15 +568,19 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     : ''
   const now = scene.now
   const loop = scene.isStill ? undefined : (seconds: number, offset = 0) => `begin="-${n((now / 1000 + offset) % seconds)}s" dur="${seconds}s" repeatCount="indefinite"`
-  const timeline = crabTimeline(graph, scene.steps ?? [], now)
+  // The landings the map's crab makes (the same moments and colours), else worked out without the map.
+  const timeline = timelineOf(backdrop?.landings ?? crabLandings(graph, scene.steps ?? []), now, SEEP_MS)
+  // The walk still to come (from now on); `timeline` also holds the landings still seeping in.
+  const ahead = timeline.filter(one => one.t >= 0)
   const doing = scene.isRunning && scene.activity ? scene.activity : undefined
   const pose = fixing ? 'idle' : doing && doing in WORKING ? WORKING[doing as keyof typeof WORKING] : 'idle'
   // At rest with no walk to come, the crab watches: the caret while the person types, the pointer over the pane.
   // Done with nothing to walk, and the person not back yet: it waves, ready for them; it watches again once they are.
-  const isReady = pose === 'idle' && !scene.isRunning && scene.isReady === true && timeline.length === 1
+  const isReady = pose === 'idle' && !scene.isRunning && scene.isReady === true && ahead.length === 1
   // Not while it harvests: at rest the crab (and the cap in its claw) is drawn in the tooltips' frame, whose clock
   // started when that frame loaded, while the stem stays in the image on the map's clock; the two drifted apart, so
   // the stem and the cap grew and sank out of step, more or less depending on when the frame last loaded.
+  // (Not while a colour is still seeping in: the watching crab in the frame would show it done at once.)
   const atRest = !fixing && pose === 'idle' && loop !== undefined && timeline.length === 1 && !isReady
   const eyes = eyesAt('idle')
   const [ex, ey] = [x + eyes.col * u, y + eyes.row * u]
@@ -683,7 +687,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   }
   const shell = `<g class="pocket" transform="${scale}">${home.svg}${view}${grown.back}${side}</g>${together}`
   if (atRest && typed === undefined)
-    return shell + GAZE_FROM + `<g transform="${scale}">${crab}${cap}${looking(ex, ey, u, x, y, timeline[0]!.landed, loop)}</g>` + GAZE_TO
+    return shell + GAZE_FROM + `<g transform="${scale}">${crab}${cap}${looking(ex, ey, u, x, y, ahead[0]!.landed, loop)}</g>` + GAZE_TO
   return shell + `<g transform="${scale}">${crab}${cap}${grown.front}</g>`
 }
 
@@ -746,7 +750,9 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
     graph,
     layoutDots(
       graph,
-      used.slice(0, 6).map(one => one.path),
+      // The notes in use, and every note the crab walks to: it lands only on notes on the map, and a note
+      // coming onto the map later (when it is read again) would add a landing and change its colours at once.
+      [...new Set([...used.slice(0, 6).map(one => one.path), ...(scene.steps ?? []).map(one => one.to)])],
     ),
   )
   const scaled = (p: Dot): Dot => ({ x: cx + p.x * rx, y: cy + p.y * ry })
@@ -874,10 +880,10 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
       return places.has(k) ? foot(k) : undefined
     }
     const blink = isStill ? undefined : loop(4.5, 1.3)
-    const legs = legsOf([{ to: '', at: -Infinity }, ...(scene.steps ?? [])], spot)
+    const legs = legsOf([{ to: '', at: -Infinity, n: -1 }, ...(scene.steps ?? []).map((one, k) => ({ ...one, n: one.n ?? k }))], spot)
     // Each note it lands on paints one part of it in that note's area color: it soaks up what it read.
     const colorOf = (path: string) => arcOf(graph.notes[indexOf(path)]!).color
-    const lookAt = (t: number) => soaked(legs.filter(leg => leg.end <= t).map(leg => colorOf(leg.path)))
+    const lookAt = (t: number) => soaked(placed(legs.filter(leg => leg.end <= t).map(leg => ({ at: leg.end, color: colorOf(leg.path), n: leg.n }))))
     const look = lookAt(now)
     const still = isStill ? (active >= 0 && places.has(active) ? foot(active) : middle) : undefined
     const way = still ? [{ t: 0, p: still }] : legs.length ? route(legs, now) : [{ t: 0, p: middle }]
@@ -886,6 +892,8 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
       backdrop.at = way[way.length - 1]!.p
       // Its walk still to come, for the view in the pocket to pan along.
       backdrop.route = way.length > 1 ? way : undefined
+      // When the map's crab lands on each note, for your Myco-Pal to soak up the same colours at the same moments.
+      backdrop.landings = legs.map(leg => ({ at: leg.end, color: colorOf(leg.path), n: leg.n }))
     }
     if (way.length === 1) {
       const p = way[0]!.p
@@ -949,9 +957,11 @@ const PACE = 70
 const STEP = [0.8, 1.6] as const
 
 /** A note the crab was sent to, and when that note was used. */
-export type Step = { to: string; at: number }
+// `n`: its number in the whole session, kept when older steps are dropped, so each landing paints the same place of
+// the crab however many came before (else trimming the log moved every colour to another place at once).
+export type Step = { to: string; at: number; n?: number }
 /** One walk between two notes, in clock milliseconds. */
-export type Leg = { from: Dot; to: Dot; start: number; end: number; path: string }
+export type Leg = { from: Dot; to: Dot; start: number; end: number; path: string; n: number }
 
 /**
  * The crab's walks: each starts when its note was used, or when the walk before ends if that is later,
@@ -961,17 +971,17 @@ export function legsOf(steps: Step[], spot: (path: string) => Dot | undefined): 
   const legs: Leg[] = []
   let here: Dot | undefined
   let free = -Infinity
-  for (const step of steps) {
+  steps.forEach((step, k) => {
     const to = spot(step.to)
-    if (!to) continue
+    if (!to) return
     if (here && (here.x !== to.x || here.y !== to.y)) {
       const dur = Math.min(STEP[1], Math.max(STEP[0], Math.hypot(to.x - here.x, to.y - here.y) / PACE)) * 1000
       const start = Math.max(step.at, free)
-      legs.push({ from: here, to, start, end: start + dur, path: step.to })
+      legs.push({ from: here, to, start, end: start + dur, path: step.to, n: step.n ?? k })
       free = start + dur
     }
     here = to
-  }
+  })
   return legs
 }
 
@@ -979,36 +989,64 @@ export function legsOf(steps: Step[], spot: (path: string) => Dot | undefined): 
  * When the crab surely lands on each note it was sent to, and that note's color, oldest first, as the map
  * walks them (a note again straight after itself is no new landing). Used where the map is not drawn.
  */
-export function crabLandings(graph: Graph, steps: Step[]): { at: number; color: string }[] {
+export function crabLandings(graph: Graph, steps: Step[]): Landing[] {
   const areas = areasOf(graph)
   const colorOf = (area: string) => (areas.find(one => one.name === area) ?? areas.find(one => one.name === 'other'))?.color ?? PALETTE[0]!
-  const out: { at: number; color: string }[] = []
+  const out: Landing[] = []
   let here = ''
   let free = -Infinity
-  for (const step of steps) {
+  steps.forEach((step, k) => {
     const note = graph.notes.find(one => one.path === step.to)
-    if (!note || step.to === here) continue
+    if (!note || step.to === here) return
     free = Math.max(step.at, free) + STEP[1] * 1000
-    out.push({ at: free, color: colorOf(note.area) })
+    out.push({ at: free, color: colorOf(note.area), n: step.n ?? k })
     here = step.to
-  }
+  })
   return out
 }
 
 /** The colors of the notes the crab has landed on by `now`, oldest first. */
-export const crabColors = (graph: Graph, steps: Step[], now: number): string[] =>
-  crabLandings(graph, steps).filter(one => one.at <= now).map(one => one.color)
+export const crabColors = (graph: Graph, steps: Step[], now: number): string[] => placed(crabLandings(graph, steps).filter(one => one.at <= now))
+
+/** A landing: when, the note's colour, and its number in the session (which place of the crab it paints). */
+export type Landing = { at: number; color: string; n: number }
+/**
+ * The colours in the places they paint: each at its number, the gaps empty, from a whole round of places, so
+ * `soaked` paints each landing on the same place whichever older ones have been dropped.
+ */
+export function placed(landings: Landing[]): string[] {
+  if (!landings.length) return []
+  const base = Math.floor(landings[0]!.n / PLACES) * PLACES
+  const out: string[] = []
+  for (const one of landings) {
+    while (out.length < one.n - base) out.push('')
+    out.push(one.color)
+  }
+  return out
+}
 
 /**
  * The crab's colors now and at each landing still to come: `t` in milliseconds from now, the first at 0.
  * A drawing made from it paints the splotches one by one without being drawn again.
  */
 export function crabTimeline(graph: Graph, steps: Step[], now: number): { t: number; landed: string[] }[] {
-  const all = crabLandings(graph, steps)
-  const landed = all.filter(one => one.at <= now).map(one => one.color)
+  return timelineOf(crabLandings(graph, steps), now)
+}
+
+/** The same from given landings; with `pastMs`, the landings that recent before it too, at times below 0. */
+export function timelineOf(all: Landing[], now: number, pastMs = 0): { t: number; landed: string[] }[] {
+  const landed = placed(all.filter(one => one.at <= now))
   const out = [{ t: 0, landed }]
-  for (const one of all.filter(one => one.at > now)) out.push({ t: one.at - now, landed: [...out[out.length - 1]!.landed, one.color] })
-  return out
+  all.forEach((one, k) => one.at > now && out.push({ t: one.at - now, landed: placed(all.slice(0, k + 1)) }))
+  if (!pastMs) return out
+  // Landed a moment ago, still seeping in: each with what it had before, so a drawing made again goes on with it.
+  const past: { t: number; landed: string[] }[] = []
+  all.forEach((one, k) => {
+    if (one.at > now || one.at <= now - pastMs) return
+    if (!past.length) past.push({ t: one.at - now - 1, landed: placed(all.slice(0, k)) })
+    past.push({ t: one.at - now, landed: placed(all.slice(0, k + 1)) })
+  })
+  return [...past, ...out]
 }
 
 /** The small crab's colors after those landings. */

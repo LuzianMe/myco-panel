@@ -33,8 +33,8 @@ declare module 'claude-code' {
       usageTick: Shaped<number>
       wave: Shaped<number>
       setupError: Shaped<string>
-      /** Notes the crab was sent to, oldest first, and when each was used. */
-      crab: Shaped<{ to: string; at: number }[]>
+      /** Notes the crab was sent to, oldest first, when each was used, and its number in the session. */
+      crab: Shaped<{ to: string; at: number; n?: number }[]>
       /** Bumped when the crab's walk has ended, to draw it at rest. */
       crabSettled: Shaped<number>
       scratch: Shaped<number>

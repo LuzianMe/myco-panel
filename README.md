@@ -52,7 +52,7 @@ stands, magnified and out of focus in big soft pixels. Your Myco-Pal moves in wh
 smoothly. When it walks it stays in the middle and the view glides past: against its steps when it searches or strolls
 about at rest, along the small crab's route after a turn; the floor under its feet keeps pace while the map behind,
 farther off, slides slower. The colors it picks up on the walk seep into its legs, arms
-and cap from the ground up. At the laptop its screen's light scrolls up its face. A watering wakes the mycelium: fine
+and cap from the ground up, each the moment the small crab lands on that note, and stay with it into the next turn. At the laptop its screen's light scrolls up its face. A watering wakes the mycelium: fine
 pixel hyphae speed out from where the drops land, forking, past the screen and over the pocket's frame, with a few
 small mushrooms coming up. While Claude runs commands, one of the buttons sometimes breaks in through the floor beside
 it on a pixel stem, and your Myco-Pal picks it and eats it in three bites.
