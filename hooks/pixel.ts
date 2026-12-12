@@ -784,8 +784,9 @@ export type Motion = 'calm' | 'thinking' | 'reading' | 'searching' | 'editing' |
 
 /**
  * How your Myco-Pal feels, from the plan's limits and the prompt cache: tired when the 5-hour limit is nearly spent,
- * wilting when the 7-day one is, shivering in falling snow in the last 15
- * minutes before the cache goes cold (`chillLeft` ms left), frosted once it is cold. Wilting wins over tired; the
+ * wilting when the 7-day one is, shivering now and then in falling snow in the last 15
+ * minutes before the cache goes cold (`chillLeft` ms left), snow piling on the floor as it nears; once cold, still,
+ * frosted, in a full drift. Wilting wins over tired; the
  * weather goes with either.
  */
 export type Mood = { tired?: boolean; wilting?: boolean; chill?: 'cooling' | 'cold'; chillLeft?: number }
@@ -1635,11 +1636,28 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   const tool = `${reach}<g>${fetch}${lens}</g>${held}<g>${fetch}${screen}${cog}</g>`
   // Writing: the scroll comes out (above); the quill is in the claw already.
   const inHand = pose === 'changes' ? `${arms}${tool}` : `${arms}<g>${pull}${tool}</g>`
-  // In the cold it shivers: a one-pixel tremble, three quick ticks every few seconds; the snow falls on, apart.
-  const shiver = loop && mood?.chill && motion !== 'searching'
-    ? `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;${r1(u)} 0;0 0;${r1(u)} 0;0 0;${r1(u)} 0;0 0" keyTimes="0;.88;.9;.92;.94;.96;.98" ${loop(mood.chill === 'cold' ? 2.8 : 3.6)}/>`
+  // While the cache cools it shivers now and then: a one-pixel tremble, two quick ticks every nine seconds or so; the
+  // snow falls on, apart. Once cold it is still: a cold session is a quiet one.
+  const shiver = loop && mood?.chill === 'cooling' && motion !== 'searching'
+    ? `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;${r1(u)} 0;0 0;${r1(u)} 0;0 0" keyTimes="0;.93;.945;.96;.975" ${loop(9.2)}/>`
     : ''
-  return `${behindCrab}<g>${shiver}<g>${inPlace ? '' : xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g></g>${weather}`
+  // Snow lying on the floor, behind the pal and still: a few flakes settle first, then it drifts up the colder it
+  // gets, a full drift once the cache is cold.
+  let floorSnow = ''
+  if (mood?.chill) {
+    const cold = mood.chill === 'cold' ? 1 : 1 - Math.min(1, (mood.chillLeft ?? 0) / (15 * 60_000))
+    const h = u / 2
+    const span = (BIG_SIZE.cols + 6) * 2
+    const bits: Bits = new Map()
+    for (let col = 0; col < span; col++) {
+      const edge = Math.min(1, Math.min(col + 1, span - col) / 10)
+      if (noise(col * 1.73 + 5) >= 0.12 + 0.88 * cold * (0.4 + 0.6 * edge)) continue
+      const tall = Math.max(1, Math.round((0.5 + 2.6 * cold + noise(col * 2.9 + 1) * (0.4 + cold)) * edge))
+      for (let r = 0; r < tall; r++) set(bits, col + 1, 8 - r, r === tall - 1 ? 0 : 1)
+    }
+    floorSnow = paint(bits, mood.chill === 'cold' ? ['#e3f4ff', '#b9dcf0'] : ['#ffffff', '#dfeaf6'], x - 3 * u - h, y + BIG_SIZE.rows * u - 9 * h, h)
+  }
+  return `${behindCrab}${floorSnow}<g>${shiver}<g>${inPlace ? '' : xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g></g>${weather}`
 }
 let lensCount = 0
 /** How long the overgrowth after a watering goes on spreading, in seconds; then it holds. */

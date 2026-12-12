@@ -147,7 +147,8 @@ function usageParts(limits: readonly { kind: string; percentUsed: number; resets
 
 /**
  * How your Myco-Pal feels: tired when the 5-hour limit is past 75% and nearly spent, wilting when the 7-day one is
- * past 80% and nearly spent (`strained`), in falling snow the last 15 minutes before the cache goes cold, frosted once cold.
+ * past 80% and nearly spent (`strained`), in falling snow the last 15 minutes before the cache goes cold (piling on the
+ * floor as it nears), frosted and still in a full drift once cold.
  * The demo shows its own.
  */
 async function moodNow($: EngineInterface, now: number, isRunning: boolean): Promise<Mood | undefined> {
@@ -216,7 +217,7 @@ async function namePal($: EngineInterface, given: string) {
 }
 
 /** The demo's animations, in order: one plays (and replays) till the pal is clicked. */
-const DEMO: (Activity | DemoMood | DemoMix)[] = ['thinking', 'reading', 'searching', 'editing', 'shell', 'water', 'typing', 'gear', 'tired', 'wilting', 'snow', 'frost', 'tired in the frost', 'laptop while tired', 'harvest while wilting']
+const DEMO: (Activity | DemoMood | DemoMix)[] = ['thinking', 'reading', 'searching', 'editing', 'shell', 'water', 'typing', 'gear', 'tired', 'wilting', 'first snow', 'snow', 'frost', 'tired in the frost', 'laptop while tired', 'harvest while wilting']
 /** Work with a mood's small signs on it. */
 type DemoMix = 'laptop while tired' | 'harvest while wilting'
 const DEMO_MIXES: Record<DemoMix, { tool: Activity; mood: Mood }> = {
@@ -224,10 +225,11 @@ const DEMO_MIXES: Record<DemoMix, { tool: Activity; mood: Mood }> = {
   'harvest while wilting': { tool: 'shell', mood: { wilting: true } },
 }
 /** The moods at rest, for the demo: what each shows. */
-type DemoMood = 'tired' | 'wilting' | 'snow' | 'frost' | 'tired in the frost'
+type DemoMood = 'tired' | 'wilting' | 'first snow' | 'snow' | 'frost' | 'tired in the frost'
 const DEMO_MOODS: Record<DemoMood, Mood> = {
   tired: { tired: true },
   wilting: { wilting: true },
+  'first snow': { chill: 'cooling', chillLeft: 13 * 60_000 },
   snow: { chill: 'cooling', chillLeft: 4 * 60_000 },
   frost: { chill: 'cold' },
   'tired in the frost': { tired: true, chill: 'cold' },
@@ -237,7 +239,7 @@ let demoMood: Mood | undefined
  * after 12 s, so it shows what a real one shows. The rest loop by themselves. */
 const DEMO_ONCE_MS: Partial<Record<Activity, number>> = { water: 12_000 }
 let demoAt = 0
-const DEMO_NAMES: Record<Activity | DemoMood | DemoMix, string> = { 'laptop while tired': 'laptop while tired', 'harvest while wilting': 'harvest while wilting', thinking: 'thinking', reading: 'reading', searching: 'searching', editing: 'writing', shell: 'harvest', water: 'watering', typing: 'laptop', gear: 'gear', tired: 'tired (5H)', wilting: 'wilting (7D)', snow: 'snow (cache cooling)', frost: 'frost (cache cold)', 'tired in the frost': 'tired in the frost' }
+const DEMO_NAMES: Record<Activity | DemoMood | DemoMix, string> = { 'laptop while tired': 'laptop while tired', 'harvest while wilting': 'harvest while wilting', thinking: 'thinking', reading: 'reading', searching: 'searching', editing: 'writing', shell: 'harvest', water: 'watering', typing: 'laptop', gear: 'gear', tired: 'tired (5H)', wilting: 'wilting (7D)', 'first snow': 'first snow (cache cooling)', snow: 'snow (cache nearly cold)', frost: 'frost (cache cold)', 'tired in the frost': 'tired in the frost' }
 let demoRun = 0
 /** Shows the demo's current animation from its start, and starts it over each time it ends. */
 async function demoShow($: EngineInterface) {
