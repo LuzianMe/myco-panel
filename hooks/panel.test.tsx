@@ -176,20 +176,16 @@ test('the pane shows used notes and what needs attention', async ($, on) => {
     // The map's funguy takes the clicks too.
     if (surface === 'desktop') expect(await ui.find({ type: 'Client', key: 'funguy-map' } as never)).toBeDefined()
     if (surface === 'desktop') {
-      // The right button: a click gives nothing; held, a snack, eaten in bites. Three eaten close together and it is
-      // full: the fourth comes up, is refused and withers.
+      // The right button: a click, a snack, eaten in bites. Three eaten close together and it is full: the fourth
+      // comes up, is refused and withers.
       const snack = () => drawn(ui, /<mask id="bite/)
       const refused = () => drawn(ui, /#6e5a40/)
       expect(await ui.find({ type: 'Client', key: 'pocket-right' } as never)).toBeDefined()
       expect(await ui.find({ type: 'Client', key: 'pocket-left' } as never)).toBeDefined()
-      await ui.post('down', { in: 'pocket-right' } as never)
-      await clock.advance(100)
-      await ui.post('up', { in: 'pocket-right' } as never)
-      await clock.advance(1000)
       expect(await snack()).toBe(false)
       for (let k = 0; k < 3; k++) {
         await ui.post('down', { in: 'pocket-right' } as never)
-        await clock.advance(500)
+        await clock.advance(100)
         expect(await snack()).toBe(true)
         await ui.post('up', { in: 'pocket-right' } as never)
         await clock.advance(6500)

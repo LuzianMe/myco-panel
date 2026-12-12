@@ -89,7 +89,7 @@ Moods combine, and small signs of them stay on while Claude works.
 ### Things to find
 - Press the big button under the pocket: it waves.
 - During long commands, watch for a snack.
-- Hold the right mushroom button to give it a snack (but don't overfeed it).
+- Click the right mushroom button to give it a snack (but don't overfeed it).
 - Now and then it leaves a mess behind; the left mushroom button gets it cleaned up.
 - Under the pocket: how long you have been together this session.
 - And a few more surprises, left for you to find.

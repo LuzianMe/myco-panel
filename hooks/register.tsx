@@ -57,13 +57,11 @@ let startedAt = 0
 let wavedAt = 0
 const WAVE_MS = 3500
 const waveAtom = atom({ plugin: 'myco-panel', key: 'wave' } as const, 0, { shape: 'wave-1' })
-/** Holding the pocket's right button gives your Myco-Pal a snack: the harvest, at rest, once. More than
+/** A click on the pocket's right button gives your Myco-Pal a snack: the harvest, at rest, once. More than
  * `FULL_AFTER` within `FULL_MS` and it is full: it refuses the next until one of those is old enough. */
-const HOLD_MS = 450
 const SNACK_MS = HARVEST.loop * 1000
 const FULL_AFTER = 3
 const FULL_MS = 120_000
-let heldAt = 0
 let eaten: number[] = []
 const snackAtom = atom({ plugin: 'myco-panel', key: 'snack' } as const, { at: 0, isRefused: false }, { shape: 'snack-1' })
 /** Rot left in the pocket after work (`seed` 0: none), and when the left button sent your Myco-Pal to clean it up.
@@ -312,7 +310,7 @@ let demoMood: Mood | undefined
  * after 12 s, so it shows what a real one shows. The rest loop by themselves. */
 const DEMO_ONCE_MS: Partial<Record<Activity, number>> = { water: 12_000 }
 let demoAt = 0
-const DEMO_NAMES: Record<Activity | DemoMood | DemoMix | DemoPlay, string> = { snack: 'snack (hold the right button)', 'snack refused': 'snack refused (overfed)', ...(Object.fromEntries(MESSES.map(kind => [`${kind} (left button)`, `${kind} (left button)`])) as Record<`${MessKind} (left button)`, string>), 'laptop while tired': 'laptop while tired', 'harvest while wilting': 'harvest while wilting', thinking: 'thinking', reading: 'reading', searching: 'searching', editing: 'writing', shell: 'harvest', water: 'watering', typing: 'laptop', gear: 'gear', tired: 'tired (5H)', wilting: 'wilting (7D)', 'first snow': 'first snow (cache cooling)', snow: 'snow (cache nearly cold)', frost: 'frost (cache cold)', 'tired in the frost': 'tired in the frost' }
+const DEMO_NAMES: Record<Activity | DemoMood | DemoMix | DemoPlay, string> = { snack: 'snack (click the right button)', 'snack refused': 'snack refused (overfed)', ...(Object.fromEntries(MESSES.map(kind => [`${kind} (left button)`, `${kind} (left button)`])) as Record<`${MessKind} (left button)`, string>), 'laptop while tired': 'laptop while tired', 'harvest while wilting': 'harvest while wilting', thinking: 'thinking', reading: 'reading', searching: 'searching', editing: 'writing', shell: 'harvest', water: 'watering', typing: 'laptop', gear: 'gear', tired: 'tired (5H)', wilting: 'wilting (7D)', 'first snow': 'first snow (cache cooling)', snow: 'snow (cache nearly cold)', frost: 'frost (cache cold)', 'tired in the frost': 'tired in the frost' }
 let demoRun = 0
 /** Shows the demo's current animation from its start, and starts it over each time it ends. */
 async function demoShow($: EngineInterface) {
@@ -872,12 +870,8 @@ export const register: Register = (on, options) => {
   on('ui.message', async ($, e) => {
     if (e.element === 'focus' && e.data === 'back') await back($)
     if ((e.element === 'funguy-map' || e.element === 'funguy') && e.data === 'poke') await pokeFunguy($)
-    // The right button: held, a snack; let go first, nothing.
-    if (e.element === 'pocket-right' && e.data === 'down') {
-      const at = (heldAt = await $.clock.now())
-      $.clock.after(HOLD_MS, () => void (heldAt === at && ((heldAt = 0), snackNow($))))
-    }
-    if (e.element === 'pocket-right' && e.data === 'up') heldAt = 0
+    // The right button: a snack (a click during one changes nothing).
+    if (e.element === 'pocket-right' && e.data === 'down') await snackNow($)
     // The left button: your Myco-Pal cleans up the rot, if there is any.
     if (e.element === 'pocket-left' && e.data === 'down') await cleanNow($)
     if (e.element === 'pocket-button' && e.data === 'wave') {
@@ -1203,7 +1197,7 @@ export const register: Register = (on, options) => {
               <Client key="pocket-button" module="./wave.tsx" width={Math.max(1, Math.round(mapButton.width / COLUMN_PX))} height={Math.max(1, Math.round(mapButton.height / ROW_PX))} />
             </Box>
           ) : null}
-          {/* Over the small buttons: hold the right one for a snack; the left one cleans up. */}
+          {/* Over the small buttons: click the right one for a snack; the left one cleans up. */}
           {Client
             ? ([['pocket-left', mapLeft], ['pocket-right', mapRight]] as const).map(([key, at]) =>
                 at ? (

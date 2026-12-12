@@ -502,6 +502,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   const cleaning = !scene.isStill && !scene.isRunning && !snack && scene.mess?.cleaning !== undefined && scene.mess.cleaning < CLEAN_S ? scene.mess.cleaning : undefined
   // A one-off (the snack, the cleaning) starts the crab's loops from its own beginning.
   const oneOff = snack?.since ?? cleaning
+  const oneOffLength = snack ? HARVEST.loop : CLEAN_S
   const home = pocket(px, py, sw, sh, d, fixing)
   const glass = { x: home.screen.x + d, y: home.screen.y + d, w: (sw - 2) * d, h: (sh - 2) * d }
   const b = 2 * d
@@ -610,7 +611,12 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   const now = scene.now
   const loop = scene.isStill
     ? undefined
-    : (seconds: number, offset = 0) => `begin="-${n(((oneOff ?? now / 1000) + offset) % seconds)}s" dur="${seconds}s" repeatCount="indefinite"`
+    : (seconds: number, offset = 0) =>
+        // A one-off (a snack, a clean-up) plays its own length once and holds its last frame, so it never starts
+        // over in the moment before the pocket is drawn back at rest.
+        oneOff !== undefined && seconds === oneOffLength && offset === 0
+          ? `begin="-${n(oneOff)}s" dur="${seconds}s" fill="freeze"`
+          : `begin="-${n(((oneOff ?? now / 1000) + offset) % seconds)}s" dur="${seconds}s" repeatCount="indefinite"`
   // The landings the map's crab makes (the same moments and colours), else worked out without the map.
   const timeline = timelineOf(backdrop?.landings ?? crabLandings(graph, scene.steps ?? []), now, SEEP_MS)
   // The walk still to come (from now on); `timeline` also holds the landings still seeping in.
@@ -642,7 +648,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   // Its own class, so the shell stays in the image when the crab moves into the tooltips frame.
   // The harvest, smooth round the crab's pixel steps: the button breaks in through the screen's floor beside the
   // crab, a little bigger, crumbs flying; it is picked into the claw, carried to the face and eaten in three bites;
-  // the stub sinks back and is the button again. One loop with the crab's own, so the claw and the cap keep together.
+  // the stub sinks back, and the button fades in again in its place. One loop with the crab's own, so the claw and the cap keep together.
   let side = ''
   let cap = ''
   if (home.side && loop) {
@@ -704,7 +710,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     // Refused: pushed off a little by the claw, it droops as it withers, then sinks back.
     const carry = refused
       ? `<animateTransform attributeName="transform" type="translate" ${spline([
-          [0, '0 0'], [R.pushed, '0 0'], [R.pushed + 0.3, `${n(u * 1.2)} 0`], [R.withered, `${n(u * 1.2)} ${n(u)}`], [H.sinks, '0 0'], [P, '0 0'],
+          [0, '0 0'], [R.pushed, '0 0'], [R.pushed + 0.3, `${n(u * 1.2)} 0`], [R.withered, `${n(u * 1.2)} ${n(u)}`], [H.sinks, `${n(u * 1.2)} ${n(u)}`], [H.sunk, '0 0'], [P, '0 0'],
         ])}/>`
       : `<animateTransform attributeName="transform" type="translate" ${spline([
           [0, '0 0'], [H.picked, '0 0'], [H.picked + 0.15, off(claw)], [H.toMouth, off(claw)], [H.toMouth + 0.2, off(mouth)], [H.bites[2] + 0.1, off(mouth)], [H.bites[2] + 0.15, '0 0'], [P, '0 0'],
@@ -716,7 +722,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
           [0, '1'], [H.grown, '1.5'], [R.withers, '1.5'], [R.withered, '1.15'], [H.sinks, '1.15'], [H.sunk, '1'], [P, '1'],
         ])}/>`
       : `<animateTransform attributeName="transform" type="scale" ${spline([
-          [0, '1'], [H.grown, '1.5'], [gone - 0.01, '1.5'], [gone, '0'], [H.sinks, '0'], [H.sunk, '1'], [P, '1'],
+          [0, '1'], [H.grown, '1.5'], [gone - 0.01, '1.5'], [gone, '0'], [H.sunk, '0'], [H.sunk + 0.01, '1'], [P, '1'],
         ])}/>`
     // Withering: the dull brown cap over the fresh one, fading in; gone again once it is the button.
     const wilt = refused
@@ -739,9 +745,11 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     const area = `x="${n(Math.min(...xs) - g)}" y="${n(Math.min(...ys) - g)}" width="${n(Math.max(...xs) - Math.min(...xs) + 3 * g)}" height="${n(Math.max(...ys) - Math.min(...ys) + 3 * g)}"`
     const biteMask = `<mask id="${biteId}" maskUnits="userSpaceOnUse" ${area}><rect ${area} fill="#fff"/>${bitten.join('')}</mask>`
     const mid = lift * 0.7
+    // Eaten, nothing is left of the cap while the stub sinks; the button fades back in once it is down.
+    const back = `<animate attributeName="opacity" ${spline([[0, '1'], [H.sunk, '1'], [H.sunk + 0.01, '0'], [H.sunk + 0.6, '1'], [P, '1']])}/>`
     // The stem and the crumbs behind the crab; the cap in front of it, so it is held in the claw and eaten before the face.
     side = stem + crumbs
-    cap = `<g>${motion}<g>${carry}<g transform="translate(0 ${n(-mid)})"><g>${size}<g transform="translate(${n(-base.x)} ${n(-base.y + mid)})">${refused ? home.side.svg + wilt : `${biteMask}<g mask="url(#${biteId})">${home.side.svg}</g>`}</g></g></g></g></g>`
+    cap = `<g>${motion}<g>${carry}<g transform="translate(0 ${n(-mid)})"><g>${size}<g transform="translate(${n(-base.x)} ${n(-base.y + mid)})">${refused ? home.side.svg + wilt : `${biteMask}<g mask="url(#${biteId})"><g>${back}${home.side.svg}</g></g>`}</g></g></g></g></g>`
   }
   // Watering: the overgrowth, across the whole screen, behind the crab; the late ones come up in front of it.
   let grown = { back: '', front: '' }
