@@ -776,11 +776,13 @@ const FACES: Record<string, { l: Px; r: Px }> = {
   // Sad: each eye higher at its inner corner, as under a worried brow; and the same, heavy.
   sad: { l: [[1, 0], [0, 1], [1, 1], [0, 2], [1, 2]], r: [[0, 0], [0, 1], [1, 1], [0, 2], [1, 2]] },
   sadHeavy: { l: [[1, 1], [0, 2], [1, 2]], r: [[0, 1], [0, 2], [1, 2]] },
+  // Annoyed: the other way from sad, each eye lower at its inner corner, under a frown.
+  annoyed: { l: [[0, 0], [0, 1], [1, 1], [0, 2], [1, 2]], r: [[1, 0], [0, 1], [1, 1], [0, 2], [1, 2]] },
 }
 export type FaceName = keyof typeof FACES
 
 /** How the big crab moves: calm at rest, and while Claude works a pattern for what it is doing. */
-export type Motion = 'calm' | 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'water' | 'typing' | 'gear' | 'ready' | 'strolling' | 'harvesting' | 'tired' | 'wilting'
+export type Motion = 'calm' | 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'water' | 'typing' | 'gear' | 'ready' | 'strolling' | 'harvesting' | 'refusing' | 'cleaning' | 'brushing' | 'flicking' | 'blowing' | 'tugging' | 'stomping' | 'tired' | 'wilting'
 
 /**
  * How your Myco-Pal feels, from the plan's limits and the prompt cache: tired when the 5-hour limit is nearly spent,
@@ -871,6 +873,54 @@ const SCRIPTS: Record<Motion, Script> = {
     face: [['open', 0.8], ['downRight', 0.4], ['closed', 0.1], ['downRight', 0.5], ['happy', 0.2], ['happy', 0.3], ['closed', 0.2], ['happy', 0.2], ['closed', 0.2], ['happy', 0.2], ['closed', 0.2], ['happy', 0.2], ['happy', 0.7], ['open', 1.8]],
     body: [[0, 0, 1.2], [0, -1, 0.25], [0, 0, 0.55], [0, 0, 0.3], [0, 1, 0.2], [0, 0, 0.2], [0, 1, 0.2], [0, 0, 0.2], [0, 1, 0.2], [0, 0, 0.2], [0, -1, 0.3], [0, 0, 2.2]],
     armR: [[0, 0, 1.7], [1, 1, 0.3], [0, -2, 0.3], [-1, -1, 1.2], [0, 0, 2.5]],
+  },
+  // Overfed: the snack comes up and it will not have it. It sees it, frowns, shakes its head (eyes left, right) and
+  // pushes it off with the claw; it huffs twice while the mushroom withers and sinks back. One loop of HARVEST.loop, like the harvest.
+  refusing: {
+    face: [['open', 0.5], ['downRight', 0.6], ['annoyed', 0.3], ['left', 0.15], ['right', 0.15], ['left', 0.15], ['right', 0.15], ['annoyed', 2.6], ['closed', 0.3], ['open', 1.1]],
+    body: [[0, 0, 2.6], [0, 1, 0.3], [0, 0, 0.3], [0, 1, 0.3], [0, 0, 2.5]],
+    armR: [[0, 0, 1.2], [1, -1, 0.3], [1, 0, 0.8], [0, 0, 3.7]],
+  },
+  // Cleaning up the rot at its left: eyes on it, squinting with effort, the left claw sweeping in three strokes with a
+  // bob each, then a happy face at the clean floor. One loop of CLEAN_S.
+  cleaning: {
+    face: [['downLeft', 0.6], ['squint', 1.8], ['downLeft', 0.4], ['happy', 1.2], ['open', 1.0]],
+    body: [[0, 0, 0.6], [0, 1, 0.3], [0, 0, 0.3], [0, 1, 0.3], [0, 0, 0.3], [0, 1, 0.3], [0, 0, 0.3], [0, 0, 0.4], [0, -1, 0.25], [0, 0, 1.95]],
+    armL: [[0, 0, 0.6], [-1, 1, 0.3], [0, 0, 0.3], [-1, 1, 0.3], [0, 0, 0.3], [-1, 1, 0.3], [0, 0, 0.3], [0, 0, 2.6]],
+  },
+  // Flicking a bug: watching it crawl, a hop and a bonk on it at 1.3 (it flips over), then the right claw scoops it
+  // up and out at 2.2, eyes after it as it flies.
+  flicking: {
+    face: [['downRight', 1.0], ['up', 0.3], ['squint', 0.2], ['downRight', 0.7], ['upRight', 0.8], ['happy', 1.2], ['open', 0.8]],
+    body: [[0, 0, 1.0], [0, -1, 0.3], [0, 1, 0.15], [0, 0, 3.55]],
+    armR: [[0, 0, 1.9], [0, 1, 0.3], [1, -2, 0.4], [0, 0, 2.4]],
+  },
+  // Blowing crumbs away: a look left and right, a big breath in, two puffs out both ways, arms wide.
+  blowing: {
+    face: [['left', 0.4], ['right', 0.4], ['up', 0.4], ['squint', 1.2], ['happy', 1.6], ['open', 1.0]],
+    body: [[0, 0, 0.8], [0, -1, 0.4], [0, 1, 0.4], [0, -1, 0.3], [0, 1, 0.5], [0, 0, 2.6]],
+    armL: [[0, 0, 0.8], [-1, -1, 0.4], [-1, 0, 1.2], [0, 0, 2.6]],
+    armR: [[0, 0, 0.8], [1, -1, 0.4], [1, 0, 1.2], [0, 0, 2.6]],
+  },
+  // Tugging a knot down from the ceiling: eyes up at it, a jump to grab it with the right claw, a squat pulling it
+  // taut till it snaps at 2.1, a blink, a look up at the loose end, pleased.
+  tugging: {
+    face: [['upRight', 0.8], ['squint', 1.3], ['closed', 0.3], ['up', 0.6], ['happy', 1.0], ['open', 1.0]],
+    body: [[0, 0, 0.8], [0, -2, 0.3], [0, 0, 0.3], [0, 1, 0.7], [0, 0, 2.9]],
+    armR: [[0, 0, 0.8], [1, -3, 0.3], [1, -2, 1.0], [0, 0, 2.9]],
+  },
+  // Stomping a puddle dry: three jumps landing at 0.9, 1.7 and 2.5, arms up each time, eyes on it, glad after.
+  stomping: {
+    face: [['downRight', 0.6], ['happy', 0.3], ['downRight', 0.5], ['happy', 0.3], ['downRight', 0.5], ['happy', 0.3], ['downRight', 0.6], ['happy', 1.4], ['open', 0.5]],
+    body: [[0, 0, 0.6], [0, -2, 0.3], [0, 0, 0.5], [0, -2, 0.3], [0, 0, 0.5], [0, -2, 0.3], [0, 0, 2.5]],
+    armL: [[0, 0, 0.6], [0, -1, 0.3], [0, 0, 0.5], [0, -1, 0.3], [0, 0, 0.5], [0, -1, 0.3], [0, 0, 2.5]],
+    armR: [[0, 0, 0.6], [0, -1, 0.3], [0, 0, 0.5], [0, -1, 0.3], [0, 0, 0.5], [0, -1, 0.3], [0, 0, 2.5]],
+  },
+  // Brushing a cobweb off the screen's top-left corner: eyes up at it, the left claw reaching up in three strokes.
+  brushing: {
+    face: [['upLeft', 0.6], ['squint', 1.8], ['upLeft', 0.4], ['happy', 1.2], ['open', 1.0]],
+    body: [[0, 0, 0.6], [0, -1, 0.3], [0, 0, 0.3], [0, -1, 0.3], [0, 0, 0.3], [0, -1, 0.3], [0, 0, 0.3], [0, 0, 0.4], [0, -1, 0.25], [0, 0, 1.95]],
+    armL: [[0, 0, 0.6], [-1, -3, 0.3], [0, -2, 0.3], [-1, -3, 0.3], [0, -2, 0.3], [-1, -3, 0.3], [0, -2, 0.3], [0, 0, 2.6]],
   },
 
   // Writing: eyes on the quill, a pleased face at the end of a line, a little bounce.
@@ -1910,6 +1960,11 @@ export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timelin
 
 /** The harvest's beats, in seconds of its loop: the button breaks in, is picked, eaten in bites; the stub sinks back. */
 export const HARVEST = { loop: 6, grown: 0.8, picked: 1.9, toMouth: 2.3, bites: [2.5, 2.8, 3.1], sinks: 3.6, sunk: 4.4 } as const
+/** A refused snack: pushed off from `pushed`, it withers from `withers` to `withered`, then sinks as an eaten one's stub does. */
+export const REFUSED = { pushed: 1.3, withers: 2.2, withered: 3.2 } as const
+/** How long cleaning up the rot takes, in seconds: it is gone by `gone`. */
+export const CLEAN_S = 5
+export const CLEAN = { from: 0.7, gone: 2.5 } as const
 
 /** The sideways steps of a motion's walk, in crab pixels and seconds, if it has one. */
 export const walkOf = (motion: Motion): [number, number][] | undefined => SCRIPTS[motion]?.walk
@@ -1941,7 +1996,10 @@ export function pocket(
   svg: string
   screen: { x: number; y: number }
   button: { x: number; y: number; w: number; h: number }
-  side?: { svg: string; pivot: { x: number; y: number }; top: { x: number; y: number }; cells: [number, number][]; d: number }
+  /** The small buttons either side of the big one, their rims included. */
+  left: { x: number; y: number; w: number; h: number }
+  right: { x: number; y: number; w: number; h: number }
+  side?: { svg: string; withered: string; pivot: { x: number; y: number }; top: { x: number; y: number }; cells: [number, number][]; d: number }
 } {
   const { cols, rows } = pocketSize(sw, sh)
   const shellTop = 4
@@ -2009,9 +2067,13 @@ export function pocket(
     screen: { x: x + sx * d, y: y + sy * d },
     // The big middle button, its rim included.
     button: { x: x + (mid - 5) * d, y: y + (by - 1) * d, w: 11 * d, h: 7 * d },
+    left: { x: x + (mid - 14) * d, y: y + by * d, w: 9 * d, h: 7 * d },
+    right: { x: x + (mid + 6) * d, y: y + by * d, w: 9 * d, h: 7 * d },
     side: loose
       ? {
           svg: paint(sideBits, colors, x, y, d),
+          // Refused, it withers: the same pixels, dull and brown.
+          withered: paint(sideBits, ['#1c120b', CORAL, PORE, LIP, DEEP, GROUND, '#3b4a3a', '#6e5a40', '#8f7d5e', '#7d6c52'], x, y, d),
           pivot: { x: x + (mid + 10.5) * d, y: y + (by + 5) * d },
           top: { x: x + (mid + 10.5) * d, y: y + (by + 1) * d },
           // Its pixels' corners, for the bites taken out of it.

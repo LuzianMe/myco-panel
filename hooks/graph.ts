@@ -2,7 +2,7 @@
 import type { Graph, GraphNote, Used } from '../types'
 import {
   BIG, GAZES, SEEP_MS, PLACES, bigCrabLooks, bigCrabWalk, eyesAt, CORAL, CREAM, LIGHT, PX, SETTLE_MS, canSpell, card, cluster, feeding, growing, halo, idle, crab, soaked, paint, type Palette, rooted, settling, shade, spell, type Mood,
-  spellWidth, sponge, trace, type Bits, type Motion, pocket, pocketSize, walkOf, noise, HARVEST, overgrowth, TOOL_OUT_S,
+  spellWidth, sponge, trace, type Bits, type Motion, pocket, pocketSize, walkOf, noise, HARVEST, REFUSED, CLEAN, CLEAN_S, overgrowth, TOOL_OUT_S, set,
 } from './pixel'
 
 export const PALETTE = ['#a6ec6c', '#3fd6b8', '#ff9a3c', '#c79bff', '#ff6f86', '#e8df7a', '#5ec8ff', '#f27fd0']
@@ -222,6 +222,11 @@ export type Scene = {
   isReady?: boolean
   /** How your Myco-Pal feels at rest: tired, wilting, cold (from the plan's limits and the cache). */
   mood?: Mood
+  /** A snack the person gave it by holding the right button: seconds since it began, and whether it is refused. */
+  snack?: { since: number; isRefused: boolean }
+  /** Rot left in its pocket after work, for the left button: `seed` picks its shape; `cleaning` is seconds since
+   * the button sent it to clean it up. */
+  mess?: { kind?: MessKind; seed: number; cleaning?: number }
 }
 
 const VERB: Record<Used['use'], string> = { edited: 'Editing', read: 'Reading', searched: 'Searching', shell: 'Shell on' }
@@ -457,6 +462,10 @@ const doingMotion = (scene: Scene): Motion => (scene.isRunning && scene.activity
 
 /** The pocket's big button in the latest map drawing, in pane pixels: a click there makes your Myco-Pal wave. */
 export let mapButton: { left: number; top: number; width: number; height: number } | undefined
+/** The pocket's small buttons in the latest map drawing, in pane pixels: hold the right one for a snack; the left one
+ * cleans up. */
+export let mapLeft: { left: number; top: number; width: number; height: number } | undefined
+export let mapRight: { left: number; top: number; width: number; height: number } | undefined
 
 /** The pocket's outline in the latest drawing of it, in screen pixels. */
 let lastPocket: Box | undefined
@@ -486,7 +495,13 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   const px = align === 'middle' ? Math.round(box.x + (box.w - size.cols * d) / 2) : Math.round(box.x + box.w - size.cols * d)
   const py = Math.round(box.y + box.h - size.rows * d - 4 - under)
   // At work on the shell, in its pocket it harvests: the right button is drawn apart, to grow up into the screen.
-  const fixing = !scene.isStill && scene.isRunning && scene.activity === 'shell'
+  // At rest the person can give it the same snack (holding the right button), once; overfed, it refuses it.
+  const snack = !scene.isStill && !scene.isRunning && scene.snack && scene.snack.since >= 0 && scene.snack.since < HARVEST.loop ? scene.snack : undefined
+  const fixing = (!scene.isStill && scene.isRunning && scene.activity === 'shell') || snack !== undefined
+  // Cleaning up the rot (the left button), at rest.
+  const cleaning = !scene.isStill && !scene.isRunning && !snack && scene.mess?.cleaning !== undefined && scene.mess.cleaning < CLEAN_S ? scene.mess.cleaning : undefined
+  // A one-off (the snack, the cleaning) starts the crab's loops from its own beginning.
+  const oneOff = snack?.since ?? cleaning
   const home = pocket(px, py, sw, sh, d, fixing)
   const glass = { x: home.screen.x + d, y: home.screen.y + d, w: (sw - 2) * d, h: (sh - 2) * d }
   const b = 2 * d
@@ -503,7 +518,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   // At rest with nothing to walk and nobody typing to it, now and then it strolls a few steps in its pocket.
   // Tired or wilting, it stays put.
   const drowsy = scene.mood?.wilting ? 'fading' : scene.mood?.tired ? 'drunk' : undefined
-  const strolls = !scene.isRunning && scene.isReady !== true && scene.typing === undefined && !route && !drowsy
+  const strolls = !scene.isRunning && scene.isReady !== true && scene.typing === undefined && !route && !drowsy && oneOff === undefined
   const motionHere: Motion = strolls ? 'strolling' : doingMotion(scene)
   if (route && backdrop) {
     const total = route[route.length - 1]!.t
@@ -587,11 +602,15 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   mapCrab = { left: x - u, top: y - u, width: cw, height: ch }
   lastPocket = { x: px, y: py, w: size.cols * d, h: size.rows * d }
   mapButton = { left: home.button.x, top: home.button.y, width: home.button.w, height: home.button.h }
+  mapLeft = { left: home.left.x, top: home.left.y, width: home.left.w, height: home.left.h }
+  mapRight = { left: home.right.x, top: home.right.y, width: home.right.w, height: home.right.h }
   const together = roomy
     ? `<text x="${n((px + (size.cols * d) / 2) / k)}" y="${n((py + size.rows * d) / k + 13)}" font-size="11" fill="${SOFT}" text-anchor="middle">together <tspan font-weight="700" fill="${INK}">${esc(scene.together!)}</tspan></text>`
     : ''
   const now = scene.now
-  const loop = scene.isStill ? undefined : (seconds: number, offset = 0) => `begin="-${n((now / 1000 + offset) % seconds)}s" dur="${seconds}s" repeatCount="indefinite"`
+  const loop = scene.isStill
+    ? undefined
+    : (seconds: number, offset = 0) => `begin="-${n(((oneOff ?? now / 1000) + offset) % seconds)}s" dur="${seconds}s" repeatCount="indefinite"`
   // The landings the map's crab makes (the same moments and colours), else worked out without the map.
   const timeline = timelineOf(backdrop?.landings ?? crabLandings(graph, scene.steps ?? []), now, SEEP_MS)
   // The walk still to come (from now on); `timeline` also holds the landings still seeping in.
@@ -609,13 +628,13 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   // At work it keeps small signs of it (heavy lids, a spore, the dull cap); at rest it shows it in full.
   const mood = scene.mood
   const moody = !fixing && mood !== undefined && (mood.tired || mood.wilting || mood.chill !== undefined)
-  const atRest = !fixing && pose === 'idle' && loop !== undefined && timeline.length === 1 && !isReady && !moody
+  const atRest = !fixing && cleaning === undefined && pose === 'idle' && loop !== undefined && timeline.length === 1 && !isReady && !moody
   const eyes = eyesAt('idle')
   const [ex, ey] = [x + eyes.col * u, y + eyes.row * u]
   // The prompt box is left of the pane and about level with its foot: the caret's start far left, its end near.
   const typed = atRest && scene.typing !== undefined ? toward(-40 - (1 - scene.typing) * 520 - ex, scene.height - 24 - ey) : undefined
   const resting = isReady ? 'ready' : mood?.wilting ? 'wilting' : mood?.tired ? 'tired' : strolls && !typed ? 'strolling' : 'calm'
-  const crab = bigCrabWalk(x, y, u, pose, timeline, loop, fixing ? 'harvesting' : doing ?? resting, typed, scene.toolOut, scene.scratch, true, mood)
+  const crab = bigCrabWalk(x, y, u, pose, timeline, loop, snack?.isRefused ? 'refusing' : fixing ? 'harvesting' : cleaning !== undefined ? CLEANS[scene.mess?.kind ?? 'rot'] : doing ?? resting, typed, scene.toolOut, oneOff === undefined ? scene.scratch : undefined, true, mood)
   const scale = `scale(${(1 / k).toFixed(6)})`
   // At rest and not watching the caret, it watches the pointer: the whole crab is drawn in the tooltips' frame then,
   // its looks over it, so its eyes and body keep one clock. Drawn in the image under the frame and looks in the
@@ -662,9 +681,14 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     // Out (a push, then a pop through the floor) and back down after it is eaten.
     const growth: [number, string][] = [[0, '0'], [0.35, '.25'], [H.grown, '1'], [H.sinks, '1'], [H.sunk, '0'], [P, '0']]
     const motion = `<animateMotion path="${curve}" keyPoints="${growth.map(one => one[1]).join(';')}" ${spline(growth)}/>`
-    const stemDash = (width: number, color: string) =>
-      `<path d="${stairs}" fill="none" stroke="${color}" stroke-width="${n(width)}" stroke-linecap="square" stroke-linejoin="miter" shape-rendering="crispEdges" stroke-dasharray="${n(length)} ${n(length + 4 * g)}"><animate attributeName="stroke-dashoffset" ${spline(growth.map(([s2, v]) => [s2, n(length * (1 - Number(v)))] as [number, string]))}/></path>`
-    const stem = stemDash(g * 3, '#2a130c') + stemDash(g, '#e9d6bf')
+    const R = REFUSED
+    const refused = snack?.isRefused === true
+    const stemDash = (width: number, color: string, dull = '') =>
+      `<path d="${stairs}" fill="none" stroke="${color}" stroke-width="${n(width)}" stroke-linecap="square" stroke-linejoin="miter" shape-rendering="crispEdges" stroke-dasharray="${n(length)} ${n(length + 4 * g)}"><animate attributeName="stroke-dashoffset" ${spline(growth.map(([s2, v]) => [s2, n(length * (1 - Number(v)))] as [number, string]))}/>` +
+      (refused && dull ? `<animate attributeName="stroke" ${spline([[0, color], [R.withers, color], [R.withered, dull], [H.sunk, dull], [P, color]])}/>` : '') +
+      '</path>'
+    // Refused, the stem withers with the cap, then draws back under the floor.
+    const stem = stemDash(g * 3, '#2a130c') + stemDash(g, '#e9d6bf', '#7d6c52')
     // Crumbs of the floor where it breaks through: they fly up and out and fade.
     const crumbs = [[-1.6, -2.4], [1.4, -2.8], [0.4, -3.4], [-0.6, -1.8]]
       .map(([dx, dy], k) => {
@@ -677,14 +701,27 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     const claw = at(24.5, 18.6)
     const mouth = at(15.5, 18.6)
     const off = (p2: { x: number; y: number }) => `${n(p2.x - tip.x)} ${n(p2.y - tip.y)}`
-    const carry = `<animateTransform attributeName="transform" type="translate" ${spline([
-      [0, '0 0'], [H.picked, '0 0'], [H.picked + 0.15, off(claw)], [H.toMouth, off(claw)], [H.toMouth + 0.2, off(mouth)], [H.bites[2] + 0.1, off(mouth)], [H.bites[2] + 0.15, '0 0'], [P, '0 0'],
-    ])}/>`
+    // Refused: pushed off a little by the claw, it droops as it withers, then sinks back.
+    const carry = refused
+      ? `<animateTransform attributeName="transform" type="translate" ${spline([
+          [0, '0 0'], [R.pushed, '0 0'], [R.pushed + 0.3, `${n(u * 1.2)} 0`], [R.withered, `${n(u * 1.2)} ${n(u)}`], [H.sinks, '0 0'], [P, '0 0'],
+        ])}/>`
+      : `<animateTransform attributeName="transform" type="translate" ${spline([
+          [0, '0 0'], [H.picked, '0 0'], [H.picked + 0.15, off(claw)], [H.toMouth, off(claw)], [H.toMouth + 0.2, off(mouth)], [H.bites[2] + 0.1, off(mouth)], [H.bites[2] + 0.15, '0 0'], [P, '0 0'],
+        ])}/>`
     // Eaten in pixel bites, from the side at its mouth: each bite takes a third of its columns, all at once.
     const gone = H.bites[2] + 0.12
-    const size = `<animateTransform attributeName="transform" type="scale" ${spline([
-      [0, '1'], [H.grown, '1.5'], [gone - 0.01, '1.5'], [gone, '0'], [H.sinks, '0'], [H.sunk, '1'], [P, '1'],
-    ])}/>`
+    const size = refused
+      ? `<animateTransform attributeName="transform" type="scale" ${spline([
+          [0, '1'], [H.grown, '1.5'], [R.withers, '1.5'], [R.withered, '1.15'], [H.sinks, '1.15'], [H.sunk, '1'], [P, '1'],
+        ])}/>`
+      : `<animateTransform attributeName="transform" type="scale" ${spline([
+          [0, '1'], [H.grown, '1.5'], [gone - 0.01, '1.5'], [gone, '0'], [H.sinks, '0'], [H.sunk, '1'], [P, '1'],
+        ])}/>`
+    // Withering: the dull brown cap over the fresh one, fading in; gone again once it is the button.
+    const wilt = refused
+      ? `<g opacity="0"><animate attributeName="opacity" ${spline([[0, '0'], [R.withers, '0'], [R.withered, '1'], [H.sunk - 0.2, '1'], [H.sunk, '0'], [P, '0']])}/>${home.side.withered}</g>`
+      : ''
     const cols = [...new Set(home.side.cells.map(([cx2]) => cx2))].sort((a, b) => a - b)
     const third = (k: number) => new Set(cols.slice(Math.round((k * cols.length) / 3), Math.round(((k + 1) * cols.length) / 3)))
     const bitten = H.bites.map((at3, k) => {
@@ -704,7 +741,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     const mid = lift * 0.7
     // The stem and the crumbs behind the crab; the cap in front of it, so it is held in the claw and eaten before the face.
     side = stem + crumbs
-    cap = `<g>${motion}<g>${carry}<g transform="translate(0 ${n(-mid)})"><g>${size}<g transform="translate(${n(-base.x)} ${n(-base.y + mid)})">${biteMask}<g mask="url(#${biteId})">${home.side.svg}</g></g></g></g></g></g>`
+    cap = `<g>${motion}<g>${carry}<g transform="translate(0 ${n(-mid)})"><g>${size}<g transform="translate(${n(-base.x)} ${n(-base.y + mid)})">${refused ? home.side.svg + wilt : `${biteMask}<g mask="url(#${biteId})">${home.side.svg}</g>`}</g></g></g></g></g>`
   }
   // Watering: the overgrowth, across the whole screen, behind the crab; the late ones come up in front of it.
   let grown = { back: '', front: '' }
@@ -714,10 +751,262 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     const outer = { x: box.x - spill, y: box.y - spill, w: box.w + 2 * spill, h: box.h + spill }
     grown = overgrowth(glass, x + 30.5 * u, y + BIG.rows * u, u, since, loop !== undefined, 1, outer)
   }
-  const shell = `<g class="pocket" transform="${scale}">${home.svg}${view}${grown.back}${side}</g>${together}`
+  const mess = scene.mess ? messy(scene.mess.kind ?? 'rot', x, y, u, d, glass, scene.mess.seed, cleaning, !scene.isStill) : { back: '', front: '' }
+  const shell = `<g class="pocket" transform="${scale}">${home.svg}${view}${grown.back}${mess.back}${side}</g>${together}`
   if (atRest && typed === undefined)
-    return shell + GAZE_FROM + `<g transform="${scale}">${crab}${cap}${looking(ex, ey, u, x, y, ahead[0]!.landed, loop)}</g>` + GAZE_TO
-  return shell + `<g transform="${scale}">${crab}${cap}${grown.front}</g>`
+    return shell + GAZE_FROM + `<g transform="${scale}">${crab}${cap}${mess.front}${looking(ex, ey, u, x, y, ahead[0]!.landed, loop)}</g>` + GAZE_TO
+  return shell + `<g transform="${scale}">${crab}${cap}${grown.front}${mess.front}</g>`
+}
+
+/** What can be left in the pocket for the left button to clean up, and what leaves it. */
+export type MessKind = 'rot' | 'bug' | 'crumbs' | 'cobweb' | 'knot' | 'puddle'
+
+/** What your Myco-Pal does to clean each mess up. */
+export const CLEANS: Record<MessKind, Motion> = { rot: 'cleaning', cobweb: 'brushing', bug: 'flicking', crumbs: 'blowing', knot: 'tugging', puddle: 'stomping' }
+
+/**
+ * A mess in the pocket, drawn in the pocket's pixels, each in its own place, and how it goes when your Myco-Pal
+ * cleans it up (`cleaning` seconds in, timed to its `CLEANS` script):
+ * - rot: a mound of dead mycelium by its left foot, still; swept off to the left in clumps.
+ * - bug: a beetle crawling to and fro before its feet; bonked, it flips on its back and wiggles, then is flicked off
+ *   and falls, spinning, out of the bottom of the pocket.
+ * - crumbs: scattered over the whole floor; blown off both ways in gusts, tumbling.
+ * - cobweb: in the screen's top-left corner, a spider bobbing on a thread; the spider runs off, the web is brushed.
+ * - knot: a tangle on a thread dangling from the ceiling at the right, swaying; tugged taut till it snaps, one end
+ *   flying up, the other dropping away.
+ * - puddle: on the floor at the right, a ripple now and then; stomped three times, it splashes and shrinks away.
+ * Back (behind the pal) and front (before its feet). The clean spot glints after.
+ */
+function messy(kind: MessKind, x: number, y: number, u: number, d: number, glass: Box, seed: number, cleaning?: number, alive = true): { back: string; front: string } {
+  const rnd = (salt: number) => noise(seed * 13.7 + salt)
+  const floor = y + BIG.rows * u
+  const once = cleaning === undefined ? '' : `begin="-${n(cleaning)}s" dur="${CLEAN_S}s" fill="freeze"`
+  const t = (s2: number) => (s2 / CLEAN_S).toFixed(4)
+  // A smooth track of [time, value] keys over the clean-up.
+  const track = (attr: string, keys: [number, string][], extra = '') => {
+    const all: [number, string][] = [[0, keys[0]![1]], ...keys, [CLEAN_S, keys[keys.length - 1]![1]]]
+    return `<animate${attr === 'opacity' ? '' : 'Transform'} attributeName="${attr === 'opacity' ? 'opacity' : 'transform'}"${attr === 'opacity' ? '' : ` type="${attr}"`} calcMode="spline" keySplines="${all.slice(1).map(() => '.4 0 .6 1').join(';')}" values="${all.map(k => k[1]).join(';')}" keyTimes="${all.map(k => t(k[0])).join(';')}" ${once}${extra}/>`
+  }
+  const loopFor = (sec: number) => `dur="${sec}s" repeatCount="indefinite"`
+  const glints = (gx: number, gy: number, at: number) =>
+    [0, 1, 2]
+      .map(k => {
+        const [cx, cy] = [gx + (k - 1) * 4 * d, gy - (k % 2) * 3 * d]
+        const a = at + k * 0.25
+        return `<g opacity="0">${track('opacity', [[a, '0'], [a + 0.25, '1'], [a + 0.7, '0']])}` +
+          `<rect x="${n(cx - d / 2)}" y="${n(cy - 1.5 * d)}" width="${n(d)}" height="${n(3 * d)}" fill="${CREAM}"/><rect x="${n(cx - 1.5 * d)}" y="${n(cy - d / 2)}" width="${n(3 * d)}" height="${n(d)}" fill="${CREAM}"/></g>`
+      })
+      .join('')
+  const fromArt = (rows: string[], colors: string[], left: number, top: number, cell = d) => {
+    const bits: Bits = new Map()
+    rows.forEach((row, r) => [...row].forEach((ch, c) => ch !== '.' && set(bits, c, r, Number(ch))))
+    return paint(bits, colors, left, top, cell)
+  }
+
+  if (kind === 'rot') {
+    const colors = ['#1d1a0e', '#4a481c', '#6d6a26', '#99953c', '#cfcb92', '#6b4f6e']
+    const bits: Bits = new Map()
+    const wide = 14 + Math.floor(rnd(1) * 4)
+    const tops: number[] = []
+    for (let c = 0; c < wide; c++) {
+      const f = (c + 0.5) / wide - 0.5
+      const tall = Math.max(1, Math.round((1 - 4 * f * f) * (5.5 + rnd(c * 3.1) * 2.5)))
+      tops.push(tall)
+      for (let r = 0; r < tall; r++) {
+        const v = rnd(c * 5.3 + r * 2.9)
+        set(bits, c, 9 - r, r === tall - 1 ? (v < 0.5 ? 2 : 3) : v < 0.25 ? 0 : v < 0.75 ? 1 : v < 0.9 ? 5 : 2)
+      }
+      if (rnd(c * 7.7) < 0.3) set(bits, c, 9 - tall + 1, 4)
+    }
+    for (const c of [2, Math.floor(wide / 2) + 1, wide - 3]) {
+      if (rnd(c * 4.4) < 0.25) continue
+      const stalk = 1 + Math.floor(rnd(c * 6.1) * 2)
+      for (let r = 0; r < stalk; r++) set(bits, c, 9 - tops[c]! - r, 3)
+      set(bits, c, 9 - tops[c]! - stalk, 0)
+      set(bits, c + 1, 9 - tops[c]! - stalk, 5)
+    }
+    const [left, top] = [x + 9 * u - wide * d, floor - 10 * d]
+    if (cleaning === undefined) return { back: paint(bits, colors, left, top, d), front: '' }
+    // Swept off to the left in clumps of three columns, the nearest first.
+    const groups = Math.ceil(wide / 3)
+    let back = ''
+    for (let k = 0; k < groups; k++) {
+      const part: Bits = new Map()
+      for (const [key, code] of bits) if (Math.floor((key % 4096) / 3) === groups - 1 - k) part.set(key, code)
+      const at = CLEAN.from + ((CLEAN.gone - CLEAN.from - 0.5) * k) / Math.max(1, groups - 1)
+      back += `<g>${track('translate', [[at, '0 0'], [at + 0.5, `${n(-3 * d)} ${n(d)}`]])}${track('opacity', [[at, '1'], [at + 0.5, '0']])}${paint(part, colors, left, top, d)}</g>`
+    }
+    return { back: back + glints(left + (wide * d) / 2, floor - 3 * d, CLEAN.gone), front: '' }
+  }
+
+  if (kind === 'bug') {
+    // A beetle facing right: dark shell with a split and a sheen, a yellow head, feelers; two sets of legs that take
+    // turns as it crawls.
+    const colors = ['#0d0f0b', '#2f5428', '#5c9a45', '#b6ec8a', '#e3c95a']
+    const shell = ['.........0.0', '...11111..0.', '..1223221.4.', '.122232214..', '.122232214..', '..1111111...']
+    const legsA = ['............', '............', '............', '............', '............', '............', '..0..0..0...']
+    const legsB = ['............', '............', '............', '............', '............', '............', '.0..0..0....']
+    const [left, top] = [x + 17 * u, floor - 7 * d]
+    const [cx, cy] = [left + 6 * d, top + 3.5 * d]
+    const body = fromArt(shell, colors, left, top)
+    const stepping = (a: string, b: string, sec: number) =>
+      `<g>${alive ? `<animate attributeName="opacity" values="1;1;0;0;1" keyTimes="0;.45;.5;.95;1" ${loopFor(sec)}/>` : ''}${a}</g>` +
+      (alive ? `<g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;.45;.5;.95;1" ${loopFor(sec)}/>${b}</g>` : '')
+    const legs = stepping(fromArt(legsA, colors, left, top), fromArt(legsB, colors, left, top), 0.4)
+    if (cleaning === undefined) {
+      // Crawling to and fro before its feet, now and then stopping to look about.
+      const crawl = alive
+        ? `<animateTransform attributeName="transform" type="translate" calcMode="spline" keySplines=".4 0 .6 1;0 0 1 1;.4 0 .6 1;0 0 1 1" values="0 0;${n(-6 * d)} 0;${n(-6 * d)} 0;0 0;0 0" keyTimes="0;.35;.5;.85;1" ${loopFor(6)}/>`
+        : ''
+      const turn = alive
+        ? `<animateTransform attributeName="transform" type="scale" calcMode="discrete" values="-1 1;1 1" keyTimes="0;.5" ${loopFor(6)}/>`
+        : ''
+      return { back: '', front: `<g>${crawl}<g transform="translate(${n(cx)} 0)"><g>${turn}<g transform="translate(${n(-cx)} 0)">${legs}${body}</g></g></g></g>` }
+    }
+    // Bonked at 1.3: it flips on its back, legs wiggling; flicked at 2.2, a little hop up, then it falls spinning
+    // down past the floor and off the bottom of the screen.
+    const flip = `<animateTransform attributeName="transform" type="rotate" calcMode="spline" keySplines="0 0 1 1;.3 0 .5 1;0 0 1 1;.2 .6 .4 1;0 0 1 1" values="0 ${n(cx)} ${n(cy)};0 ${n(cx)} ${n(cy)};180 ${n(cx)} ${n(cy)};180 ${n(cx)} ${n(cy)};720 ${n(cx)} ${n(cy)};720 ${n(cx)} ${n(cy)}" keyTimes="0;${t(1.3)};${t(1.5)};${t(2.2)};${t(3.2)};1" ${once}/>`
+    const wiggle = `<animateTransform attributeName="transform" type="translate" values="0 0;0 ${n(-d / 2)};0 0" dur=".18s" begin="${n(1.5 - cleaning)}s" repeatCount="4"/>`
+    const fly = track('translate', [[2.2, '0 0'], [2.45, `${n(3 * u)} ${n(-4 * u)}`], [2.75, `${n(5 * u)} ${n(2 * u)}`], [3.2, `${n(8 * u)} ${n(16 * u)}`]])
+    const squash = `<rect x="${n(cx - 2 * d)}" y="${n(top - 3 * d)}" width="${n(4 * d)}" height="${n(d)}" fill="${CREAM}" opacity="0">${track('opacity', [[1.3, '0'], [1.35, '1'], [1.6, '0']])}</rect>`
+    return {
+      back: '',
+      front: `<g>${fly}${track('opacity', [[3.0, '1'], [3.2, '0']])}<g>${flip}<g>${cleaning < 1.5 ? '' : wiggle}${legs}${body}</g></g></g>${squash}${glints(cx, floor - 2 * d, 3.1)}`,
+    }
+  }
+
+  if (kind === 'crumbs') {
+    // Crumbs over the whole floor, some big; in front of its feet.
+    const colors = ['#e0b877', '#b5874a', '#f3dcae']
+    const from = x - u
+    const span = (BIG.cols + 2) * u
+    const crumbs = Array.from({ length: 13 }, (_, k) => {
+      const cx = from + ((k + 0.5) / 13) * span + (rnd(k * 2.3) - 0.5) * 2 * d
+      const big = rnd(k * 5.1) < 0.4
+      const bits: Bits = new Map()
+      set(bits, 0, 0, k % 3)
+      if (big) [[1, 0], [0, -1], [1, -1]].forEach(([c, r], m) => set(bits, c!, r! + 1, (k + m + 1) % 3))
+      const top = floor - (big ? 2 : 1) * d - (rnd(k * 8.7) < 0.3 ? d : 0)
+      return { cx, top, art: paint(bits, colors, cx, top, d), left: cx < x + (BIG.cols / 2) * u }
+    })
+    if (cleaning === undefined) return { back: '', front: crumbs.map(one => one.art).join('') }
+    // Blown off both ways from 1.2, the nearest first, each in its own arc, tumbling, gone past the screen's edge.
+    const mouth = x + 15.5 * u
+    const front = crumbs
+      .map((one, k) => {
+        const room = one.left ? one.cx - glass.x - 2 * d : glass.x + glass.w - one.cx - 3 * d
+        const away = (one.left ? -1 : 1) * Math.max(2 * d, Math.min(room, (6 + rnd(k * 3.3) * 6) * u))
+        const lift = -(2 + rnd(k * 4.7) * 5) * u
+        const at = 1.25 + Math.abs(one.cx - mouth) / (18 * u) * 0.6 + rnd(k) * 0.15
+        const spin = (one.left ? -1 : 1) * 360
+        return `<g>${track('translate', [[at, '0 0'], [at + 0.35, `${n(away * 0.5)} ${n(lift)}`], [at + 0.9, `${n(away)} ${n(lift * 0.4)}`]])}${track('opacity', [[at + 0.5, '1'], [at + 0.9, '0']])}` +
+          `<g>${track('rotate', [[at, `0 ${n(one.cx)} ${n(one.top)}`], [at + 0.9, `${spin} ${n(one.cx)} ${n(one.top)}`]])}${one.art}</g></g>`
+      })
+      .join('')
+    // Gusts: short pale streaks streaming out from its mouth both ways.
+    const gusts = [-1, 1]
+      .flatMap(side => [0, 1, 2].map(k => {
+        const gy = y + (17 + k * 1.5) * u
+        const at = 1.2 + k * 0.15
+        return `<rect x="${n(mouth + side * 2 * u - (side < 0 ? 3 * u : 0))}" y="${n(gy)}" width="${n(3 * u)}" height="${n(d / 2)}" fill="#e6eef7" opacity="0">${track('opacity', [[at, '0'], [at + 0.15, '.8'], [at + 0.7, '0']])}${track('translate', [[at, '0 0'], [at + 0.7, `${n(side * 9 * u)} 0`]])}</rect>`
+      }))
+      .join('')
+    return { back: '', front: front + gusts + glints(x + 15 * u, floor - 2 * d, 3.0) }
+  }
+
+  if (kind === 'cobweb') {
+    const colors = ['#d9dde6', '#9aa0ae']
+    const bits: Bits = new Map()
+    for (let k = 0; k < 12; k++) {
+      set(bits, k, 0, 1)
+      set(bits, 0, k, 1)
+      if (k < 11) set(bits, k, k, 0)
+      if (k < 11) set(bits, k, Math.floor(k / 2), 0)
+      if (k < 6) set(bits, Math.floor(k / 2), k, 0)
+    }
+    for (const ring of [4, 8]) for (let k = 0; k <= ring; k++) set(bits, k, ring - k + (k > 0 && k < ring ? 1 : 0), 0)
+    const [left, top] = [glass.x, glass.y]
+    const web = paint(bits, colors, left, top, d)
+    // A little spider on a thread from the web, bobbing.
+    const [sx, sy] = [left + 6 * d, top + 6 * d]
+    const spider =
+      `<rect x="${n(sx + d)}" y="${n(sy)}" width="${n(d / 2)}" height="${n(5 * d)}" fill="#9aa0ae"/>` +
+      fromArt(['0.0.0', '.111.', '01210', '.111.', '0.0.0'], ['#16121b', '#3a2f45', '#e2546b'], sx - d, sy + 5 * d)
+    if (cleaning === undefined) {
+      const bob = alive ? `<animateTransform attributeName="transform" type="translate" calcMode="spline" keySplines=".4 0 .6 1;.4 0 .6 1" values="0 0;0 ${n(2 * d)};0 0" keyTimes="0;.5;1" ${loopFor(2.6)}/>` : ''
+      return { back: `<g opacity=".85">${web}</g><g>${bob}${spider}</g>`, front: '' }
+    }
+    // The spider runs off up the thread and out at the left as the claw comes; then the web is brushed into its corner.
+    const run = `<g>${track('translate', [[0.5, '0 0'], [0.9, `0 ${n(-6 * d)}`], [1.3, `${n(-10 * d)} ${n(-6 * d)}`]])}${track('opacity', [[1.1, '1'], [1.3, '0']])}${spider}</g>`
+    const brushed = `<g transform="translate(${n(left)} ${n(top)})"><g opacity=".85">${track('scale', [[CLEAN.from + 0.6, '1'], [CLEAN.gone, '.2']])}${track('opacity', [[CLEAN.from + 1.2, '1'], [CLEAN.gone, '0']])}<g transform="translate(${n(-left)} ${n(-top)})">${web}</g></g></g>`
+    return { back: brushed + run, front: glints(left + 6 * d, top + 6 * d, CLEAN.gone) }
+  }
+
+  if (kind === 'knot') {
+    // A tangle on a thread from the ceiling, at the right; it sways.
+    const colors = ['#efe6d4', '#bfb193', '#857659']
+    const ax = x + 27.5 * u
+    const bits: Bits = new Map()
+    let [c, r] = [4, 2]
+    for (let k = 0; k < 70; k++) {
+      set(bits, c, r, k % 7 === 0 ? 2 : k % 3 === 0 ? 1 : 0)
+      const a = rnd(k * 1.9)
+      if (a < 0.27) c = Math.min(8, c + 1)
+      else if (a < 0.54) c = Math.max(0, c - 1)
+      else if (a < 0.77) r = Math.max(0, r - 1)
+      else r = Math.min(7, r + 1)
+    }
+    set(bits, 4, 8, 1)
+    set(bits, 5, 9, 1)
+    const threadLen = Math.max(9 * d, y + 9 * u - glass.y)
+    const ballTop = glass.y + threadLen
+    const ball = paint(bits, colors, ax - 6.75 * d, ballTop, 1.5 * d)
+    const thread = (from: number, to: number) => `<rect x="${n(ax - d / 4)}" y="${n(from)}" width="${n(d / 2)}" height="${n(to - from)}" fill="${colors[0]}"/>`
+    if (cleaning === undefined) {
+      const sway = alive ? `<animateTransform attributeName="transform" type="rotate" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1" values="-5 ${n(ax)} ${n(glass.y)};5 ${n(ax)} ${n(glass.y)};-5 ${n(ax)} ${n(glass.y)}" keyTimes="0;.5;1" ${loopFor(3.4)}/>` : ''
+      return { back: `<g>${sway}${thread(glass.y, ballTop + d)}${ball}</g>`, front: '' }
+    }
+    // Grabbed at 1.1 and pulled down: it stretches taut and the tangle pulls out straight; at 2.1 it snaps, the top
+    // flying up into the ceiling, the rest dropping away.
+    const pull = `${n(ax)} ${n(glass.y)}`
+    const stretch = track('scale', [[1.1, '1 1'], [2.05, '1 1.7']])
+    const top = `<g>${track('translate', [[2.1, '0 0'], [2.5, `0 ${n(-threadLen)}`]])}${track('opacity', [[2.3, '1'], [2.5, '0']])}${thread(glass.y, glass.y + threadLen * 0.85)}</g>`
+    const rest = `<g>${track('translate', [[2.1, '0 0'], [2.7, `${n(u)} ${n(3 * u)}`]])}${track('opacity', [[2.2, '1'], [2.6, '0']])}` +
+      `<g transform="translate(${pull})"><g>${stretch}<g transform="translate(${n(-ax)} ${n(-glass.y)})">` +
+      `<g>${track('opacity', [[1.3, '1'], [2.0, '0']])}${ball}</g>` +
+      `<g opacity="0">${track('opacity', [[1.3, '0'], [2.0, '1']])}${thread(ballTop - d, ballTop + 10 * d)}</g>${thread(glass.y + threadLen * 0.85, ballTop)}</g></g></g></g>`
+    const snap = `<g opacity="0">${track('opacity', [[2.08, '0'], [2.12, '1'], [2.4, '0']])}${fromArt(['1.1.1', '.....', '1...1', '.....', '1.1.1'], ['#000', CREAM], ax - 2.5 * d, glass.y + threadLen * 0.85 - 2.5 * d)}</g>`
+    return { back: top + rest + snap, front: glints(ax, ballTop + 6 * d, 3.0) }
+  }
+
+  // The puddle: on the floor at the right, a ripple spreading now and then.
+  const colors = ['#2c5f94', '#4f8fcb', '#a8d4f5']
+  const wide = 22
+  const bits: Bits = new Map()
+  for (let c = 0; c < wide; c++) {
+    const f = (c + 0.5) / wide - 0.5
+    const deep = 1 - 4 * f * f > 0.55 ? 3 : 1 - 4 * f * f > 0.2 ? 2 : 1
+    for (let r = 0; r < deep; r++) set(bits, c, 2 - r, r === deep - 1 ? (c % 6 === 2 ? 2 : 1) : 0)
+  }
+  const [left, top] = [x + 30 * u - wide * d, floor - 3 * d]
+  const [cx, cy] = [left + (wide * d) / 2, floor - 1.5 * d]
+  const pool = paint(bits, colors, left, top, d)
+  const ripple = (begin: string, dur: string) =>
+    `<ellipse cx="${n(cx + 2 * d)}" cy="${n(cy - d / 2)}" rx="${n(d)}" ry="${n(d / 3)}" fill="none" stroke="#cfe8fb" stroke-width="${n(d / 3)}" opacity="0">` +
+    `<animate attributeName="rx" values="${n(d)};${n(8 * d)}" ${begin} ${dur}/><animate attributeName="ry" values="${n(d / 3)};${n(1.3 * d)}" ${begin} ${dur}/><animate attributeName="opacity" values="0;.8;0" keyTimes="0;.2;1" ${begin} ${dur}/></ellipse>`
+  if (cleaning === undefined) return { back: pool + (alive ? ripple('begin="0s"', 'dur="3.2s" repeatCount="indefinite"') : ''), front: '' }
+  // Stomped at 0.9, 1.7 and 2.5: each splashes drops up and out, and it shrinks; the wet spot fades.
+  const shrink = track('scale', [[0.9, '1 1'], [1.0, '.7 .8'], [1.7, '.7 .8'], [1.8, '.4 .6'], [2.5, '.4 .6'], [2.7, '0 0']])
+  const back = `<g transform="translate(${n(cx)} ${n(cy)})"><g>${shrink}<g transform="translate(${n(-cx)} ${n(-cy)})">${pool}</g></g></g>`
+  const drops = [0.9, 1.7, 2.5]
+    .flatMap((at, m) =>
+      [-2, -1, 1, 2].map(k => {
+        const [dx, dy] = [k * (2 + m) * u * 0.8, -(3 + Math.abs(k) + rnd(k + m * 5) * 2) * u]
+        return `<rect x="${n(cx - d / 2)}" y="${n(cy - d)}" width="${n(d)}" height="${n(d)}" fill="${colors[2]}" opacity="0">${track('opacity', [[at, '0'], [at + 0.02, '1'], [at + 0.55, '0']])}${track('translate', [[at, '0 0'], [at + 0.25, `${n(dx * 0.6)} ${n(dy)}`], [at + 0.55, `${n(dx)} ${n(dy * 0.2)}`]])}</rect>`
+      }),
+    )
+    .join('')
+  return { back, front: drops + glints(cx, floor - 2 * d, 2.9) }
 }
 
 /** The way from the eyes to a point `dx, dy` away, as GAZES counts it. */
@@ -1510,8 +1799,8 @@ function changesCell(scene: Scene, box: Box): string {
  * the map's view behind it as the latest map drawing left it. Also where the crab and the pocket's button are, in
  * pane pixels, for the click spots; the map's own spots are left as they were.
  */
-export function drawPocket(graph: Graph, scene: Scene): { source: string; height: number; crab?: Box; button?: Box } {
-  const keep = [mapCrab, mapButton] as const
+export function drawPocket(graph: Graph, scene: Scene): { source: string; height: number; crab?: Box; button?: Box; left?: Box; right?: Box } {
+  const keep = [mapCrab, mapButton, mapLeft, mapRight] as const
   const W = Math.round(scene.width / ZOOM)
   const H = Math.round(scene.height / ZOOM)
   // Its looks are drawn in place: a still image here, nothing hovers it.
@@ -1519,8 +1808,9 @@ export function drawPocket(graph: Graph, scene: Scene): { source: string; height
   const M = 22
   const body = idleCrab(graph, { ...scene, together: undefined }, { x: M, y: M / 2, w: W - 2 * M, h: H - M / 2 }, 'middle', 24, M * (scene.width / W)).replace(GAZE_FROM, '').replace(GAZE_TO, '')
   const crabAt = mapCrab ? { x: mapCrab.left, y: mapCrab.top, w: mapCrab.width, h: mapCrab.height } : undefined
-  const buttonAt = mapButton ? { x: mapButton.left, y: mapButton.top, w: mapButton.width, h: mapButton.height } : undefined
-  ;[mapCrab, mapButton] = keep
+  const boxOf = (b?: typeof mapButton) => (b ? { x: b.left, y: b.top, w: b.width, h: b.height } : undefined)
+  const [buttonAt, leftAt, rightAt] = [boxOf(mapButton), boxOf(mapLeft), boxOf(mapRight)]
+  ;[mapCrab, mapButton, mapLeft, mapRight] = keep
   // Cut to the pocket itself (a little round it for the shell's mushrooms), so no empty room is left above or under.
   const k = scene.width / W
   const top = Math.max(0, (lastPocket?.y ?? 0) - M * k)
@@ -1531,6 +1821,8 @@ export function drawPocket(graph: Graph, scene: Scene): { source: string; height
     height: Math.round(tall),
     crab: up(crabAt),
     button: up(buttonAt),
+    left: up(leftAt),
+    right: up(rightAt),
   }
 }
 

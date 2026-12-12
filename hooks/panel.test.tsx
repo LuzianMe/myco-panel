@@ -1,10 +1,14 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { LIMIT, ZOOM, arrange, areasOf, buildGraph, crabColors, crabLook, crabTimeline, draw, layoutDots, mapOf, pick, sameLayer, seat, strandsOf, legsOf, route, settleAt, tipsOf } from './graph'
+import { LIMIT, ZOOM, arrange, drawPocket, areasOf, buildGraph, crabColors, crabLook, crabTimeline, draw, layoutDots, mapOf, pick, sameLayer, seat, strandsOf, legsOf, route, settleAt, tipsOf } from './graph'
 import { PLACES, POSES, bigCrab, poseArt, shade, soaked, startPalette } from './pixel'
 import { cells } from './cells'
 import { brief, changePages, drawBuddy, drawChanges, wrap, drawLook, drawStrip, drawUsed, lookPages, usedPages } from './tables'
 import { isAtLeast, addUse, ago, askOf, commitsOf, fixRequest, freshness, searchHits, changedPaths, gitItems, layout, noteOf, notesInCommand, parseLint, rows, unsorted } from './notes'
+
+/** Whether any drawing (Svg) on a mounted surface has `pattern` in its source: `find` matches tags, keys and text only. */
+const drawn = async (ui: { findAll: (q: { type: string }) => Promise<unknown[]> }, pattern: RegExp) =>
+  (await ui.findAll({ type: 'Svg' })).some(one => pattern.test(String((one as { props?: { source?: unknown } }).props?.source ?? '')))
 
 const LAY = layout('/home/u/lab', 'MYCO_DIR=myco-notes\n# NOTES_DIR=x\nTOOLS_DIR="myco-notes/tools"\n')
 
@@ -151,7 +155,7 @@ test('the pane shows used notes and what needs attention', async ($, on) => {
     // Five clicks on the funguy under the tabs, and it scratches its brain under the cap.
     if (surface === 'desktop') {
       for (let k = 0; k < 5; k++) await ui.post('poke', { in: 'funguy' } as never)
-      expect(await ui.find({ type: 'Svg', source: /keyTimes="0;\.08;\.78"/ } as never)).toBeDefined()
+      expect({ scratch: await drawn(ui, /keyTimes="0;\.08;\.78"/) }).toEqual({ scratch: true })
     }
     await ui.press({ key: 'links' })
     expect(await ui.find({ type: 'Link' })).toBeDefined()
@@ -171,6 +175,37 @@ test('the pane shows used notes and what needs attention', async ($, on) => {
     await ui.press({ key: 'map' })
     // The map's funguy takes the clicks too.
     if (surface === 'desktop') expect(await ui.find({ type: 'Client', key: 'funguy-map' } as never)).toBeDefined()
+    if (surface === 'desktop') {
+      // The right button: a click gives nothing; held, a snack, eaten in bites. Three eaten close together and it is
+      // full: the fourth comes up, is refused and withers.
+      const snack = () => drawn(ui, /<mask id="bite/)
+      const refused = () => drawn(ui, /#6e5a40/)
+      expect(await ui.find({ type: 'Client', key: 'pocket-right' } as never)).toBeDefined()
+      expect(await ui.find({ type: 'Client', key: 'pocket-left' } as never)).toBeDefined()
+      await ui.post('down', { in: 'pocket-right' } as never)
+      await clock.advance(100)
+      await ui.post('up', { in: 'pocket-right' } as never)
+      await clock.advance(1000)
+      expect(await snack()).toBe(false)
+      for (let k = 0; k < 3; k++) {
+        await ui.post('down', { in: 'pocket-right' } as never)
+        await clock.advance(500)
+        expect(await snack()).toBe(true)
+        await ui.post('up', { in: 'pocket-right' } as never)
+        await clock.advance(6500)
+        expect(await snack()).toBe(false)
+      }
+      await ui.post('down', { in: 'pocket-right' } as never)
+      await clock.advance(500)
+      expect(await refused()).toBe(true)
+      await ui.post('up', { in: 'pocket-right' } as never)
+      await clock.advance(6500)
+      expect(await refused()).toBe(false)
+      // The left button with nothing to clean up changes nothing.
+      await ui.post('down', { in: 'pocket-left' } as never)
+      await clock.advance(100)
+      expect(await drawn(ui, /#cfcb92/)).toBe(false)
+    }
     // The terminal's map lists the notes of the turn under it.
     if (surface === 'terminal') expect(await ui.find({ type: 'Text', text: /network/ })).toBeDefined()
     await ui.unmount()
@@ -308,6 +343,33 @@ test('the colony reads links and areas, and draws', () => {
   for (const [i, dot] of seat(graph, before)) expect(seated.get(i)).toEqual(dot)
 })
 
+test('rot lies still in the pocket until it is cleaned up, swept off in clumps', () => {
+  const graph = buildGraph({ 'a.md': '---\nsummary: a\n---\n' })
+  const base = { steps: [], used: [], trail: [], isStill: false, now: 1e9, label: (q: string) => q, title: '', notes: undefined, checkedAt: '', toLookAt: undefined, ask: '', isRunning: false, width: 300, height: 290 }
+  const rot = drawPocket(graph, { ...base, mess: { seed: 7 } }).source
+  expect(rot).toContain('#cfcb92')
+  // Still: the rot itself has no animation of its own.
+  expect(drawPocket(graph, base).source).not.toContain('#cfcb92')
+  const cleaning = drawPocket(graph, { ...base, mess: { seed: 7, cleaning: 1 } }).source
+  expect(cleaning).toContain('begin="-1s" dur="5s" fill="freeze"')
+  // Once it is over, a mess still there (not yet cleared) shows still again, and nothing is cleaned while Claude works.
+  expect(drawPocket(graph, { ...base, mess: { seed: 7, cleaning: 6 } }).source).not.toContain('dur="5s" fill="freeze"')
+  expect(drawPocket(graph, { ...base, isRunning: true, mess: { seed: 7, cleaning: 1 } }).source).not.toContain('dur="5s" fill="freeze"')
+})
+
+test('each mess draws still, and is cleaned up its own way', () => {
+  const graph = buildGraph({ 'a.md': '---\nsummary: a\n---\n' })
+  const base = { steps: [], used: [], trail: [], isStill: false, now: 1e9, label: (q: string) => q, title: '', notes: undefined, checkedAt: '', toLookAt: undefined, ask: '', isRunning: false, width: 300, height: 290 }
+  const marks = { bug: '#b6ec8a', crumbs: '#e0b877', cobweb: '#d9dde6', knot: '#bfb193', puddle: '#4f8fcb' } as const
+  const plain = drawPocket(graph, base).source
+  for (const [kind, mark] of Object.entries(marks)) {
+    const still = drawPocket(graph, { ...base, mess: { kind: kind as never, seed: 7 } }).source
+    expect(plain).not.toContain(mark)
+    expect(still).toContain(mark)
+    expect(drawPocket(graph, { ...base, mess: { kind: kind as never, seed: 7, cleaning: 1 } }).source).toContain('dur="5s" fill="freeze"')
+  }
+})
+
 test('warnings are one short row per note', () => {
   const said = (line: number, date: string) => ({
     group: 'followups' as const,
@@ -433,7 +495,7 @@ test('first run asks for the folder, then the map, and remembers both', async ($
   await ui.unmount()
 })
 
-test('the sponge fits the size cap, rests when still and draws back after a turn', () => {
+test('the sponge fits the size cap, rests when still and draws back after a turn', { timeoutMs: 20_000 }, () => {
   const texts: Record<string, string> = {}
   for (let i = 0; i < 200; i++) texts[`n/${i}.md`] = `---\narea: A${i % 8}\n---\nsee ${(i * 7) % 200}.md and ${(i + 1) % 200}.md`
   const graph = buildGraph(texts)

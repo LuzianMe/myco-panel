@@ -26,8 +26,8 @@ import {
   isAtLeast,
 } from './notes'
 import { cells } from './cells'
-import { drawPocket, mapButton, mapCrab, SOFT, type UsagePart, areasOf, cut, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
-import { SCRATCH_S, canSpell, type Clock, type Mood, type Pose } from './pixel'
+import { type MessKind, drawPocket, mapButton, mapCrab, mapLeft, mapRight, SOFT, type UsagePart, areasOf, cut, buildGraph, crabTimeline, draw, mapOf, PALETTE, sameLayer, settleAt, tipsOf, WORKING, type Step } from './graph'
+import { CLEAN_S, HARVEST, SCRATCH_S, canSpell, type Clock, type Mood, type Pose } from './pixel'
 import { changePages, drawBuddy, drawPalName, drawIcon, drawChanges, drawHeading, drawLook, drawStrip, drawUsed, lookPages, usedPages, type Entry } from './tables'
 
 const PANE = 'myco-panel'
@@ -57,6 +57,60 @@ let startedAt = 0
 let wavedAt = 0
 const WAVE_MS = 3500
 const waveAtom = atom({ plugin: 'myco-panel', key: 'wave' } as const, 0, { shape: 'wave-1' })
+/** Holding the pocket's right button gives your Myco-Pal a snack: the harvest, at rest, once. More than
+ * `FULL_AFTER` within `FULL_MS` and it is full: it refuses the next until one of those is old enough. */
+const HOLD_MS = 450
+const SNACK_MS = HARVEST.loop * 1000
+const FULL_AFTER = 3
+const FULL_MS = 120_000
+let heldAt = 0
+let eaten: number[] = []
+const snackAtom = atom({ plugin: 'myco-panel', key: 'snack' } as const, { at: 0, isRefused: false }, { shape: 'snack-1' })
+/** Rot left in the pocket after work (`seed` 0: none), and when the left button sent your Myco-Pal to clean it up.
+ * It stays, still, until then. */
+const ROT_CHANCE = 0.25
+let toolsThisTurn = 0
+let failsThisTurn = 0
+let wateredThisTurn = false
+let eatenSinceCrumbs = 0
+/** Left after a turn: a bug when tools failed, a knot after a turn of many notes, a puddle after watering, rot after
+ * other work; crumbs after two snacks; a cobweb after half an hour with no turn. One mess at a time. */
+const IDLE_WEB_MS = 30 * 60_000
+type Mess = { kind: MessKind; seed: number; cleanAt: number }
+const messAtom = atom({ plugin: 'myco-panel', key: 'mess' } as const, { kind: 'rot', seed: 0, cleanAt: 0 } as Mess, { shape: 'mess-2' })
+async function leave($: EngineInterface, kind: MessKind) {
+  if ((await read($, messAtom)).seed) return
+  await update($, messAtom, () => ({ kind, seed: 1 + Math.floor(Math.random() * 997), cleanAt: 0 }))
+}
+/** The snack and the mess as a drawing takes them. */
+const snackOf = (one: { at: number; isRefused: boolean }, now: number, isRunning: boolean) =>
+  !isRunning && one.at > 0 && now - one.at < SNACK_MS ? { since: (now - one.at) / 1000, isRefused: one.isRefused } : undefined
+const messOf = (one: Mess, now: number, isRunning: boolean) =>
+  one.seed ? { kind: one.kind, seed: one.seed, cleaning: one.cleanAt && !isRunning ? (now - one.cleanAt) / 1000 : undefined } : undefined
+async function snackNow($: EngineInterface) {
+  const now = await $.clock.now()
+  if (await read($, runningAtom)) return
+  const last = (await read($, snackAtom)).at
+  if (last > 0 && now - last < SNACK_MS) return
+  eaten = eaten.filter(t => now - t < FULL_MS)
+  const isRefused = eaten.length >= FULL_AFTER
+  if (!isRefused) eaten.push(now)
+  // Every second snack eaten leaves crumbs, once it is over.
+  if (!isRefused && ++eatenSinceCrumbs >= 2) {
+    eatenSinceCrumbs = 0
+    $.clock.after(SNACK_MS + 200, () => void leave($, 'crumbs'))
+  }
+  await update($, snackAtom, () => ({ at: now, isRefused }))
+  // One more drawing once it is over, so the button is back at rest.
+  $.clock.after(SNACK_MS + 150, () => void update($, settledAtom, k => k + 1))
+}
+async function cleanNow($: EngineInterface) {
+  const mess = await read($, messAtom)
+  if (!mess.seed || mess.cleanAt || (await read($, runningAtom))) return
+  const now = await $.clock.now()
+  await update($, messAtom, () => ({ ...mess, cleanAt: now }))
+  $.clock.after(CLEAN_S * 1000 + 150, () => void update($, messAtom, () => ({ kind: 'rot', seed: 0, cleanAt: 0 })))
+}
 /** "2h 14m", "14m", or "just now". */
 const togetherText = (ms: number): string => {
   const minutes = Math.floor(ms / 60_000)
@@ -217,7 +271,26 @@ async function namePal($: EngineInterface, given: string) {
 }
 
 /** The demo's animations, in order: one plays (and replays) till the pal is clicked. */
-const DEMO: (Activity | DemoMood | DemoMix)[] = ['thinking', 'reading', 'searching', 'editing', 'shell', 'water', 'typing', 'gear', 'tired', 'wilting', 'first snow', 'snow', 'frost', 'tired in the frost', 'laptop while tired', 'harvest while wilting']
+/** The pocket's small buttons, for the demo: a snack eaten, one refused, rot, and the clean-up. */
+type DemoPlay = 'snack' | 'snack refused' | `${MessKind} (left button)`
+const MESSES: MessKind[] = ['rot', 'bug', 'crumbs', 'cobweb', 'knot', 'puddle']
+const DEMO_PLAYS: Record<DemoPlay, { snack?: boolean; mess?: MessKind; again?: number }> = {
+  snack: { snack: false, again: HARVEST.loop * 1000 + 800 },
+  'snack refused': { snack: true, again: HARVEST.loop * 1000 + 800 },
+  ...(Object.fromEntries(MESSES.map(kind => [`${kind} (left button)`, { mess: kind, again: 2500 + CLEAN_S * 1000 + 800 }])) as Record<`${MessKind} (left button)`, { mess: MessKind; again: number }>),
+}
+/** The person's own rot while the demo shows its own, put back after. */
+let keptMess: Mess | undefined
+async function demoTidy($: EngineInterface, play?: (typeof DEMO_PLAYS)[DemoPlay]) {
+  await update($, snackAtom, () => ({ at: 0, isRefused: false }))
+  if (play?.mess && keptMess === undefined) keptMess = await read($, messAtom)
+  if (!play?.mess && keptMess !== undefined) {
+    const kept = keptMess
+    keptMess = undefined
+    await update($, messAtom, () => kept)
+  }
+}
+const DEMO: (Activity | DemoMood | DemoMix | DemoPlay)[] = ['thinking', 'reading', 'searching', 'editing', 'shell', 'water', 'typing', 'gear', 'tired', 'wilting', 'first snow', 'snow', 'frost', 'tired in the frost', 'laptop while tired', 'harvest while wilting', 'snack', 'snack refused', ...MESSES.map(kind => `${kind} (left button)` as const)]
 /** Work with a mood's small signs on it. */
 type DemoMix = 'laptop while tired' | 'harvest while wilting'
 const DEMO_MIXES: Record<DemoMix, { tool: Activity; mood: Mood }> = {
@@ -239,7 +312,7 @@ let demoMood: Mood | undefined
  * after 12 s, so it shows what a real one shows. The rest loop by themselves. */
 const DEMO_ONCE_MS: Partial<Record<Activity, number>> = { water: 12_000 }
 let demoAt = 0
-const DEMO_NAMES: Record<Activity | DemoMood | DemoMix, string> = { 'laptop while tired': 'laptop while tired', 'harvest while wilting': 'harvest while wilting', thinking: 'thinking', reading: 'reading', searching: 'searching', editing: 'writing', shell: 'harvest', water: 'watering', typing: 'laptop', gear: 'gear', tired: 'tired (5H)', wilting: 'wilting (7D)', 'first snow': 'first snow (cache cooling)', snow: 'snow (cache nearly cold)', frost: 'frost (cache cold)', 'tired in the frost': 'tired in the frost' }
+const DEMO_NAMES: Record<Activity | DemoMood | DemoMix | DemoPlay, string> = { snack: 'snack (hold the right button)', 'snack refused': 'snack refused (overfed)', ...(Object.fromEntries(MESSES.map(kind => [`${kind} (left button)`, `${kind} (left button)`])) as Record<`${MessKind} (left button)`, string>), 'laptop while tired': 'laptop while tired', 'harvest while wilting': 'harvest while wilting', thinking: 'thinking', reading: 'reading', searching: 'searching', editing: 'writing', shell: 'harvest', water: 'watering', typing: 'laptop', gear: 'gear', tired: 'tired (5H)', wilting: 'wilting (7D)', 'first snow': 'first snow (cache cooling)', snow: 'snow (cache nearly cold)', frost: 'frost (cache cold)', 'tired in the frost': 'tired in the frost' }
 let demoRun = 0
 /** Shows the demo's current animation from its start, and starts it over each time it ends. */
 async function demoShow($: EngineInterface) {
@@ -248,6 +321,27 @@ async function demoShow($: EngineInterface) {
   const play = async () => {
     if (!isDemo || run !== demoRun) return
     const at = await $.clock.now()
+    const button = DEMO_PLAYS[tool as DemoPlay]
+    await demoTidy($, button)
+    if (button) {
+      // At rest, the pal's own mood; the snack or the mess as the button would make it.
+      demoMood = undefined
+      await update($, runningAtom, () => false)
+      await update($, readyAtom, () => false)
+      if (button.snack !== undefined) await update($, snackAtom, () => ({ at, isRefused: button.snack! }))
+      // A mess lies still a moment, then it is cleaned up.
+      if (button.mess) {
+        const kind = button.mess
+        await update($, messAtom, () => ({ kind, seed: 7, cleanAt: 0 }))
+        $.clock.after(2500, () => void (run === demoRun && update($, messAtom, one => ({ ...one, cleanAt: at + 2500 }))))
+        $.clock.after(2500 + CLEAN_S * 1000 + 150, () => void (run === demoRun && update($, messAtom, () => ({ kind, seed: 0, cleanAt: 0 }))))
+      }
+      await update($, settledAtom, k => k + 1)
+      // Back at rest when the snack is over, then again.
+      if (button.snack !== undefined) $.clock.after(SNACK_MS + 150, () => void update($, settledAtom, k => k + 1))
+      if (button.again) $.clock.after(button.again, () => void play())
+      return
+    }
     if (tool in DEMO_MOODS) {
       // A mood shows at rest: nothing running, the mood standing in for the real one.
       demoMood = DEMO_MOODS[tool as DemoMood]
@@ -695,6 +789,7 @@ export const register: Register = (on, options) => {
     if (wanted === 'demo') {
       isDemo = !isDemo
       if (!isDemo) {
+        await demoTidy($)
         await update($, runningAtom, () => false)
         await update($, activityAtom, () => 'thinking')
         return { text: 'MyCo-Panel demo: off.' }
@@ -732,10 +827,13 @@ export const register: Register = (on, options) => {
     const kind = ACTIVITY[e.tool] ?? 'thinking'
     const at = await $.clock.now()
     const doing = kind === 'shell' ? toolFor(current, at) : kind
+    toolsThisTurn++
+    if (doing === 'water') wateredThisTurn = true
     if (current !== doing) takenOutAt = at
     if (current !== doing) await update($, activityAtom, () => doing)
     const ran = await next(e)
     // Watching only: a failure here must never change the call's answer.
+    if (ran.isError === true) failsThisTurn++
     if (ran.deny === undefined && ran.isError !== true) {
       try {
         if (e.tool === 'Read') await record($, openAtStart, [e.file_path], 'read')
@@ -774,6 +872,14 @@ export const register: Register = (on, options) => {
   on('ui.message', async ($, e) => {
     if (e.element === 'focus' && e.data === 'back') await back($)
     if ((e.element === 'funguy-map' || e.element === 'funguy') && e.data === 'poke') await pokeFunguy($)
+    // The right button: held, a snack; let go first, nothing.
+    if (e.element === 'pocket-right' && e.data === 'down') {
+      const at = (heldAt = await $.clock.now())
+      $.clock.after(HOLD_MS, () => void (heldAt === at && ((heldAt = 0), snackNow($))))
+    }
+    if (e.element === 'pocket-right' && e.data === 'up') heldAt = 0
+    // The left button: your Myco-Pal cleans up the rot, if there is any.
+    if (e.element === 'pocket-left' && e.data === 'down') await cleanNow($)
     if (e.element === 'pocket-button' && e.data === 'wave') {
       wavedAt = await $.clock.now()
       await update($, waveAtom, k => k + 1)
@@ -827,6 +933,19 @@ export const register: Register = (on, options) => {
       tick()
       await update($, runningAtom, () => false)
       await update($, readyAtom, () => true)
+      // Now and then work leaves rot in the pocket, for the left button; one at a time.
+      const touched = (await read($, trailAtom)).length
+      if (failsThisTurn > 0 && Math.random() < 0.5) await leave($, 'bug')
+      else if (touched >= 6 && Math.random() < 0.5) await leave($, 'knot')
+      else if (wateredThisTurn && Math.random() < 0.3) await leave($, 'puddle')
+      else if (toolsThisTurn >= 3 && Math.random() < ROT_CHANCE) await leave($, 'rot')
+      toolsThisTurn = 0
+      failsThisTurn = 0
+      wateredThisTurn = false
+      // Half an hour with no new turn, and a cobweb grows in the corner.
+      $.clock.after(IDLE_WEB_MS, async () => {
+        if ((await read($, endedAtom)) === at && !(await read($, runningAtom))) await leave($, 'cobweb')
+      })
       await update($, choreAtom, one => ({ ...one, running: '' }))
       // The crab stayed put while Claude worked; now it walks the turn's notes in the order first used.
       // Walking while the map is redrawn on every tool call made it jump and repeat itself.
@@ -1029,6 +1148,8 @@ export const register: Register = (on, options) => {
             activity,
             toolOut: isRunning ? toolOutAt(activity, now) : undefined,
             scratch: scratchAt(await read($, scratchAtom), now, isRunning),
+            snack: snackOf(await read($, snackAtom), now, isRunning),
+            mess: messOf(await read($, messAtom), now, isRunning),
             usage: usageLine,
             mood: await moodNow($, now, isRunning),
             pal: (await palFirstOf($)) && palName,
@@ -1082,6 +1203,16 @@ export const register: Register = (on, options) => {
               <Client key="pocket-button" module="./wave.tsx" width={Math.max(1, Math.round(mapButton.width / COLUMN_PX))} height={Math.max(1, Math.round(mapButton.height / ROW_PX))} />
             </Box>
           ) : null}
+          {/* Over the small buttons: hold the right one for a snack; the left one cleans up. */}
+          {Client
+            ? ([['pocket-left', mapLeft], ['pocket-right', mapRight]] as const).map(([key, at]) =>
+                at ? (
+                  <Box key={`${key}-spot`} position="absolute" top={Math.min(Math.round(at.top / ROW_PX), Math.floor(height / ROW_PX) - 1)} left={Math.round(at.left / COLUMN_PX)}>
+                    <Client key={key} module="./press.tsx" width={Math.max(1, Math.round(at.width / COLUMN_PX))} height={Math.max(1, Math.round(at.height / ROW_PX))} />
+                  </Box>
+                ) : null,
+              )
+            : null}
           {/* While the crab waits: a cell that hears the window coming back into focus. */}
           {Client && isReady && !isRunning ? <Client key="focus" module="./focus.tsx" width={1} height={1} /> : null}
         </Box>
@@ -1463,6 +1594,7 @@ export const register: Register = (on, options) => {
         const home = drawPocket(graph, {
           steps, used: [], trail: [], isRunning, activity: isRunning ? activity : undefined,
           toolOut: isRunning ? toolOutAt(activity, now) : undefined, scratch, isStill, width: pocketWidth, height: pocketRoom, now,
+          snack: snackOf(await read($, snackAtom), now, isRunning), mess: messOf(await read($, messAtom), now, isRunning),
           label: path => path, title: '', notes: undefined, checkedAt: '', toLookAt: undefined, ask: '',
           typing: typing >= 0 && !isRunning ? typing / 6 : undefined, isReady, mood: await moodNow($, now, isRunning),
         })
@@ -1485,6 +1617,16 @@ export const register: Register = (on, options) => {
                 <Client key="pocket-button" module="./wave.tsx" width={buttonSpot.width} height={buttonSpot.height} />
               </Box>
             ) : null}
+            {Client
+              ? ([['pocket-left', home.left], ['pocket-right', home.right]] as const).map(([key, at]) => {
+                  const where = at ? spot(at) : undefined
+                  return where ? (
+                    <Box key={`${key}-press`} position="absolute" top={where.top} left={where.left}>
+                      <Client key={key} module="./press.tsx" width={where.width} height={where.height} />
+                    </Box>
+                  ) : null
+                })
+              : null}
           </Box>
         )
       }

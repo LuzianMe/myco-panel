@@ -38,6 +38,8 @@ declare module 'claude-code' {
       /** Bumped when the crab's walk has ended, to draw it at rest. */
       crabSettled: Shaped<number>
       scratch: Shaped<number>
+      snack: Shaped<{ at: number; isRefused: boolean }>
+      mess: Shaped<{ kind: "rot" | "bug" | "crumbs" | "cobweb" | "knot" | "puddle"; seed: number; cleanAt: number }>
       /** Bumped a few times a second while the crab walks on a terminal, which plays no animation. */
       crabTick: Shaped<number>
       /** What Claude did last in the running turn, for the big crab's working pose. */
