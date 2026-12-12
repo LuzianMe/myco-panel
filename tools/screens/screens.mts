@@ -4,12 +4,23 @@
 //   single.png    the desktop map alone, at twice the size (for the Myco Notes README)
 //   wide.png      the map in a wide pane: the map, the notes, the changes and the big crab
 // Run from this folder: npm install, then  npx tsx screens.mts [out folder]   (default: ../../assets)
-// The moving demo.gif is made by demo.mts and record-demo.py (npm run demo).
-// Animations are not drawn: each image is the first frame. Fonts: DejaVu Sans and DejaVu Sans Mono.
+// The moving demo.gif is made by demo.mts and record-demo.py (npm run demo); pal.gif by pal.mts and record-demo.py.
+// Each image is shot in headless Chromium by shoot.py (PYTHON=a Python with Playwright), at its first frame.
+// Fonts: DejaVu Sans and DejaVu Sans Mono.
 import { writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Resvg } from '@resvg/resvg-js'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+
+// Shot in headless Chromium, as the panel is shown (shoot.py); PYTHON names a Python with Playwright.
+const work = mkdtempSync(resolve(tmpdir(), 'myco-screens-'))
+const shoot = (svg: string, name: string, w: number, h: number, zoom: number, family = 'DejaVu Sans') => {
+  const file = resolve(work, name.replace(/\.png$/, '.svg'))
+  writeFileSync(file, svg.replace(/^<svg /, `<svg style="font-family:'${family}'" `))
+  execFileSync(process.env.PYTHON ?? 'python3', ['-I', resolve(dirname(fileURLToPath(import.meta.url)), 'shoot.py'), file, resolve(outDir, name), String(w), String(h), String(zoom)], { stdio: 'inherit' })
+}
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const outDir = resolve(process.argv[2] ?? resolve(repo, 'assets'))
@@ -93,7 +104,7 @@ const place = (svg: string, x: number, y: number, w: number, h: number) =>
   svg.replace(/^<svg ([^>]*?)width="[^"]*" height="[^"]*"/, `<svg $1x="${x}" y="${y}" width="${w}" height="${h}"`)
 const card = (x: number, y: number, w: number, h: number, title: string) =>
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="#141722" stroke="#22263a"/>` +
-  `<text x="${x + 17}" y="${y + 28}" font-size="13" font-weight="700" fill="#8d94a8" font-family="DejaVu Sans">${title}</text>`
+  `<text x="${x + 17}" y="${y + 28}" font-size="15" font-weight="700" fill="#d9dceb" font-family="DejaVu Sans">${title}</text>`
 
 const W = 1562
 const H = 868
@@ -116,13 +127,12 @@ svg += place(lookBuddy.source, 1065, 70 + lookSheet.height, 460, lookBuddy.heigh
 const poseTop = 20 + lookSheet.height + lookBuddy.height + 100
 const u = 3.6
 const cell = 494 / 4
-svg += card(1048, poseTop, 494, H - 20 - poseTop, 'The crab under Used, To look at, Changes, Tools')
+svg += card(1048, poseTop, 494, H - 20 - poseTop, 'Your Myco-Pal on each tab')
 ;(['used', 'look', 'changes', 'links'] as const).forEach((pose, k) =>
   (svg += bigCrab(1048 + k * cell + (cell - BIG.cols * u) / 2, poseTop + 44, u, pose, look)))
 svg += '</svg>'
 
-const png = new Resvg(svg, { font: { loadSystemFonts: true, defaultFontFamily: 'DejaVu Sans' }, fitTo: { mode: 'width', value: W } }).render().asPng()
-writeFileSync(resolve(outDir, 'screens.png'), png)
+shoot(svg, 'screens.png', W, H, 1)
 
 // A terminal pane, as the panel lays it out: tabs, the line above the map, the map, the turn's notes.
 const columns = 48
@@ -160,17 +170,17 @@ turn.forEach((one, k) => {
 const TW = 32 + columns * CW
 const TH = 32 + (3 + mapRows + turn.length) * CH
 const termSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${TW}" height="${TH}"><rect width="${TW}" height="${TH}" rx="12" fill="#1e2128"/>${px}${texts.join('')}</svg>`
-writeFileSync(resolve(outDir, 'terminal.png'), new Resvg(termSvg, { font: { loadSystemFonts: true, defaultFontFamily: 'DejaVu Sans Mono' }, fitTo: { mode: 'zoom', value: 2 } }).render().asPng())
+shoot(termSvg, 'terminal.png', TW, TH, 2, 'DejaVu Sans Mono')
 
 // The desktop map alone, twice the size.
 const map = draw(graph, { ...scene, width: 460, height: 740 })
   .replace(/^<svg ([^>]*?)width="[^"]*" height="[^"]*"/, '<svg $1x="16" y="16" width="460" height="740"')
 const singleSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="492" height="772"><rect width="492" height="772" rx="12" fill="#141722"/>${map}</svg>`
-writeFileSync(resolve(outDir, 'single.png'), new Resvg(singleSvg, { font: { loadSystemFonts: true, defaultFontFamily: 'DejaVu Sans' }, fitTo: { mode: 'zoom', value: 2 } }).render().asPng())
+shoot(singleSvg, 'single.png', 492, 772, 2)
 console.log('wrote screens.png, terminal.png and single.png to', outDir)
 
 // wide.png: a wide pane: the map kept square at the left, the notes, the changes and the big crab at the right.
 const wideMap = draw(graph, { ...scene, width: 1100, height: 470 })
 const wideSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1132" height="502"><rect width="1132" height="502" rx="12" fill="#141722"/>${place(wideMap, 16, 16, 1100, 470)}</svg>`
-writeFileSync(resolve(outDir, 'wide.png'), new Resvg(wideSvg, { font: { loadSystemFonts: true, defaultFontFamily: 'DejaVu Sans' }, fitTo: { mode: 'zoom', value: 1.5 } }).render().asPng())
+shoot(wideSvg, 'wide.png', 1132, 502, 1.5)
 console.log('wrote wide.png to', outDir)
