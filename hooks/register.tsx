@@ -147,6 +147,25 @@ const toolFor = (current: Activity, now: number): Activity => {
   atWork = { tool: others[Math.floor(Math.random() * others.length)]!, since: now }
   return atWork.tool
 }
+// During one long shell command the funguy moves on to another of its jobs every AT_WORK_MS (it used to keep one
+// until the next tool, minutes in a wait loop). Only the latest call, still running, in a running turn, outside the demo.
+let latestCall = 0
+const callsRunning = new Set<number>()
+function keepAtWork($: EngineInterface, call: number) {
+  $.clock.after(AT_WORK_MS + 50, async () => {
+    if (call !== latestCall || !callsRunning.has(call) || isDemo || !(await read($, runningAtom))) return
+    const current = await read($, activityAtom)
+    if (!AT_WORK.includes(current)) return
+    const at = await $.clock.now()
+    const doing = toolFor(current, at)
+    if (doing === 'water') wateredThisTurn = true
+    if (doing !== current) {
+      takenOutAt = at
+      await update($, activityAtom, () => doing)
+    }
+    keepAtWork($, call)
+  })
+}
 // At rest, now and then (one to five minutes apart, at random) the funguy scratches its brain under the cap.
 const SCRATCH_GAP_MS = [60_000, 300_000] as const
 let isScratchPlanned = false
@@ -829,7 +848,15 @@ export const register: Register = (on, options) => {
     if (doing === 'water') wateredThisTurn = true
     if (current !== doing) takenOutAt = at
     if (current !== doing) await update($, activityAtom, () => doing)
-    const ran = await next(e)
+    const call = ++latestCall
+    callsRunning.add(call)
+    if (kind === 'shell') keepAtWork($, call)
+    let ran
+    try {
+      ran = await next(e)
+    } finally {
+      callsRunning.delete(call)
+    }
     // Watching only: a failure here must never change the call's answer.
     if (ran.isError === true) failsThisTurn++
     if (ran.deny === undefined && ran.isError !== true) {

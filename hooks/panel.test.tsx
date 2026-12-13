@@ -613,3 +613,45 @@ test('picture buttons and scrolling lists need Claude Code 2.1.337 or later', ()
   expect(isAtLeast('2.2.0', '2.1.337')).toBe(true)
   expect(isAtLeast('2.0.999', '2.1.337')).toBe(false)
 })
+
+// Reads the panel's activity from beside it, as a tool the test calls.
+const peek = {
+  name: 'peek',
+  register: (on: any) => {
+    on('command.run', { command: 'peek' }, async ($: any) => ({ text: ((await $.state.get({ plugin: 'myco-panel', key: 'activity' })).value as { value: string }).value }))
+  },
+}
+test('a long shell command moves on to another job every 10 s, and stops when it ends', { plugins: [peek] }, async ($, on) => {
+  const clock = mock.clock(on)
+  mock.env(on, { HOME: '/home/u' })
+  on('command.register', () => ({ value: { command: 'myco-panel' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.cwd', () => ({ value: '/home/u' }))
+  on('fs.exists', () => ({ value: false }))
+  on('fs.read', () => { throw new Error('ENOENT') })
+  on('fs.list', () => ({ value: [] }))
+  on('store.get', () => ({ value: undefined }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('session.version', () => ({ value: { version: '2.1.337', base: '2.1.337', builtAt: '' } }))
+  on('turn.start', (_, e) => e)
+  let finish = () => {}
+  on('tool.call', { tool: 'Bash' }, () => new Promise(done => { finish = () => done({ result: {} }) }))
+  await $.session.start({ cwd: '/home/u', surface: 'desktop', isInteractive: true })
+  const activity = async () => (await $.command.run({ command: 'peek', args: '' } as never) as { text: string }).text
+  await $.turn.start({ turnId: 't1', text: 'check the backups' })
+  const ran = $.tool.call({ tool: 'Bash', command: 'sleep 60' })
+  await clock.advance(10)
+  const seen = [await activity()]
+  for (let i = 0; i < 3; i++) {
+    await clock.advance(10_100)
+    seen.push(await activity())
+  }
+  for (let i = 1; i < seen.length; i++) expect(seen[i] === seen[i - 1]).toBe(false)
+  for (const one of seen) expect(['shell', 'water', 'typing', 'gear']).toContain(one)
+  finish()
+  await ran
+  const last = await activity()
+  await clock.advance(30_000)
+  expect(await activity()).toBe(last)
+})
