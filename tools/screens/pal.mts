@@ -1,4 +1,4 @@
-// Builds pal.html: your Myco-Pal alone in its pocket, at work through a few of Claude's activities and then waving:
+// Builds pal.html: your Myco-Brawn alone in its pocket, at work through a few of Claude's activities and then waving:
 // your turn. Each step is the panel's own pocket drawing, put in fresh so its animation starts from the beginning.
 //   npx tsx pal.mts [out folder]   then   python3 record-demo.py [out folder] ../../assets/pal.gif pal.html 360 300 300
 import { writeFileSync } from 'node:fs'
@@ -13,7 +13,7 @@ const { notes } = await import('./bakery.mts')
 const graph = buildGraph(notes)
 const now = 1_000_000_000
 const base = { steps: [], used: [], trail: [], isStill: false, now, label: (q: string) => q, title: '', notes: undefined, checkedAt: '', toLookAt: undefined, ask: '', isRunning: false }
-// The map is drawn once first: the pocket's view behind your Myco-Pal comes from it.
+// The map is drawn once first: the pocket's view behind your Myco-Brawn comes from it.
 draw(graph, { ...base, width: 600, height: 600 })
 const W = 300
 const H = 290

@@ -6,13 +6,14 @@ alive.*
 A [Claude Code](https://claude.com/claude-code) mod for [Myco Notes](https://github.com/LuzianMe/myco-notes)
 repositories.
 
-![One turn beside the panel: while the person types, your Myco-Pal watches the caret; while Claude reads, searches, runs a command and edits, your Myco-Pal takes each pose and its mini self walks to each note on the map, the notes section and the Used count follow; the commit appears under Changes, and when the turn ends your Myco-Pal waves: your turn](assets/demo.gif)
+![One turn beside the panel: while the person types, your Myco-Brawn watches the caret; while Claude reads, searches, runs a command and edits, your Myco-Brawn takes each pose and its mini self walks to each note on the map, the notes section and the Used count follow; the commit appears under Changes, and when the turn ends your Myco-Brawn waves: your turn](assets/demo.gif)
 
 *A made-up chat with an invented bakery's notes. Every picture here is drawn by the panel's own code
 ([tools/screens](tools/screens)).*
 
-- **A living map of your notes**, with your Myco-Pal's mini self walking to each note Claude uses.
-- **Your Myco-Pal**, a mushroom-capped crab that acts out what Claude is doing and shows how the session stands.
+- **A living map of your notes**, with your Myco-Brawn's mini self walking to each note Claude uses.
+- **Your Myco-Brawn**, a mushroom-capped crab that shows the work visually instead of as text: it acts out what Claude
+  is doing and how the session stands.
 - **Upkeep at a glance**: what needs attention in your notes, what this session used, and the latest commits.
 
 ## You need
@@ -38,13 +39,13 @@ To update: `/plugin marketplace update myco-panel`, then update the plugin from 
 
 ## The panel
 
-![The panel's tabs: the Map, the Map in a short pane, Used, To look at, and your Myco-Pal's pose on each tab](assets/screens.png)
+![The panel's tabs: the Map, the Map in a short pane, Used, To look at, and your Myco-Brawn's pose on each tab](assets/screens.png)
 
 - **Map**: a mycelium map of your notes, one strand per area, with the best-linked and used notes on it. Beside it:
   **Notes** (the note in use, what you asked, the counts), **Changes** (commit state and latest commits) and your
-  Myco-Pal in its pocket. Under the title, your plan's **5H** and **7D** limits and whether the prompt **cache** is
+  Myco-Brawn in its pocket. Under the title, your plan's **5H** and **7D** limits and whether the prompt **cache** is
   hot, warm or cold; amber when one needs your attention.
-- **Tools**: your Myco-Pal's name (**Edit** to rename it), and buttons for the upkeep of your notes (update, review,
+- **Tools**: your Myco-Brawn's name (**Edit** to rename it), and buttons for the upkeep of your notes (update, review,
   audit, sort inbox, health check, wrap up). Each puts a request in your message box; nothing is sent until you send it.
 - **To look at**: uncommitted notes, passed follow-up and review dates, missing references and other warnings, with
   **Fix these…** to ask Claude.
@@ -53,28 +54,30 @@ To update: `/plugin marketplace update myco-panel`, then update the plugin from 
 
 The layout adapts to tall, short, narrow and wide panes.
 
-![The map in a wide pane: the map at the left, the notes and changes beside it, your Myco-Pal in its pocket](assets/wide.png)
+![The map in a wide pane: the map at the left, the notes and changes beside it, your Myco-Brawn in its pocket](assets/wide.png)
 
 The map is the fruiting body of the mycelium, framed in a pixel sponge. While Claude works, buds and small mushrooms
-come up around it and spores go to the note in use. When the turn ends, your Myco-Pal's mini self walks to that turn's
+come up around it and spores go to the note in use. When the turn ends, your Myco-Brawn's mini self walks to that turn's
 notes in order; each one paints a part of it in that note's colour, while its body stays orange: it soaks up what it
 read.
 
-## Your Myco-Pal
-Your Myco-Pal is the crab in the pocket: your co-pal at work beside you. The one on the map is its mini self, showing
-where it is in your notes, as on a minimap. Name it on the Tools tab or with `/myco-panel name`, and Claude's working
+## Your Myco-Brawn
+Your Myco-Brawn is the crab in the pocket. It is called *Brawn* because it is the muscle you can see: it shows the work
+itself, visually and as it happens, instead of leaving it abstract or buried in text. When Claude reads, it reads; when
+Claude runs a command, it gets its tools out; when you are needed, it tells you. The one on the map is its mini self,
+showing where it is in your notes, as on a minimap. Name it on the Tools tab or with `/myco-panel name`, and Claude's working
 line uses it: "Clawdyn is reading AGENTS.md…", then "She's searching notes…".
 
-![Your Myco-Pal in its pocket, taking out a tool from under its cap and working with it](assets/pal.gif)
+![Your Myco-Brawn in its pocket, taking out a tool from under its cap and working with it](assets/pal.gif)
 
 ### At work
-While Claude works, your Myco-Pal does the same: it thinks, reads a book, searches with a magnifying glass, writes
+While Claude works, your Myco-Brawn does the same: it thinks, reads a book, searches with a magnifying glass, writes
 with a quill, and during commands takes out a watering can, a laptop or a gear from under its cap. Behind it the map
 glides past, and the colours its mini self picks up seep into its legs, arms and cap. When the turn ends it waves:
 your turn.
 
 ### Moods: the session at a glance
-Your Myco-Pal shows your limits and the cache without you reading a thing.
+Your Myco-Brawn shows your limits and the cache without you reading a thing.
 
 ![Five moods in the pocket: tired with z's (5H nearly spent), wilting with a dull cap and spores under a pale haze (7D nearly spent), snow falling and settling on the cap and the floor (cache cooling), frost on the cap and a snow drift on the floor (cache cold), and tired in the frost](assets/moods.png)
 
@@ -96,11 +99,11 @@ Moods combine, and small signs of them stay on while Claude works.
 
 ## In the terminal
 The panel works in the Claude Code CLI too. The Map tab draws the same map in half-block characters, with the mini
-Myco-Pal walking it, and lists the turn's notes under it; the other tabs show as text. Your terminal needs 24-bit
+Myco-Brawn walking it, and lists the turn's notes under it; the other tabs show as text. Your terminal needs 24-bit
 colour. If one row of the frame looks shifted by a cell, set your terminal's ambiguous-width characters to narrow, or
 use a font such as DejaVu Sans Mono.
 
-<img src="assets/terminal.png" width="420" alt="The panel in a terminal: the map in half-block pixels with the mini Myco-Pal, and the notes of the turn listed in order under it">
+<img src="assets/terminal.png" width="420" alt="The panel in a terminal: the map in half-block pixels with the mini Myco-Brawn, and the notes of the turn listed in order under it">
 
 ## Commands and options
 | Command | Does |
@@ -108,9 +111,9 @@ use a font such as DejaVu Sans Mono.
 | `/myco-panel` | Opens the panel and checks again. |
 | `/myco-panel FOLDER` | Points it at a notes repository. |
 | `/myco-panel map URL` | Saves where your notes map is served. Without a URL, forgets it. |
-| `/myco-panel name NAME` | Names your Myco-Pal. `name` alone says its name; `name -` goes back to Myco-Pal. |
-| `/myco-panel pronoun she` | How Claude's working line refers to your Myco-Pal between its names: she, he, they (the default) or it. |
-| `/myco-panel demo` | Your Myco-Pal shows each animation in turn; click it for the next. Run again to stop. |
+| `/myco-panel name NAME` | Names your Myco-Brawn. `name` alone says its name; `name -` goes back to Myco-Brawn. |
+| `/myco-panel pronoun she` | How Claude's working line refers to your Myco-Brawn between its names: she, he, they (the default) or it. |
+| `/myco-panel demo` | Your Myco-Brawn shows each animation in turn; click it for the next. Run again to stop. |
 | `/myco-panel size` | Says the pane size last drawn, for bug reports. |
 
 | Option | Default | Does |
@@ -121,7 +124,7 @@ use a font such as DejaVu Sans Mono.
 | `openAtStart` | `true` | `false`: only the command opens the panel. |
 
 If another mod draws Claude's working line (such as a skin), list MyCo-Panel before it in `enabledPlugins` so your
-Myco-Pal's name shows.
+Myco-Brawn's name shows.
 
 ## What it runs, reads and keeps
 - **It never changes your notes repository.**

@@ -47,7 +47,7 @@ const sheet = (width: number, height: number, body: string, isStill: boolean, sp
 /** A heading in pixel letters over a group of the app's own controls. */
 export const drawHeading = (text: string, width: number): Sheet => ({ height: 14, source: svg(width, 14, heading(1, 11, text, 1.3, LIGHT)) })
 
-/** Your Myco-Pal's name in the panel's pixel letters, light coral on a deep coral shadow one pixel below: big on one
+/** Your Myco-Brawn's name in the panel's pixel letters, light coral on a deep coral shadow one pixel below: big on one
  * line where it fits `width`, else word by word over more lines, smaller. */
 export function drawPalName(name: string, width: number): Sheet & { width: number } {
   const words = name.trim().split(/\s+/)

@@ -179,9 +179,9 @@ export function layoutDots(graph: Graph, extra: string[]): Map<number, Dot> {
 export type UsagePart = { label: string; value: string; detail: string; isHigh: boolean }
 
 export type Scene = {
-  /** How long this session has run, as "2h 14m": shown under your Myco-Pal's pocket as time together. */
+  /** How long this session has run, as "2h 14m": shown under your Myco-Brawn's pocket as time together. */
   together?: string
-  /** Your Myco-Pal's name, tagged at the right of the title (in full where there is room, else the first name);
+  /** Your Myco-Brawn's name, tagged at the right of the title (in full where there is room, else the first name);
    * without one, the panel's own name. */
   pal?: string
   /** The plan's limits and the prompt cache, drawn under the title. */
@@ -220,7 +220,7 @@ export type Scene = {
   typing?: number
   /** A turn has ended and the person has done nothing since: the big crab shows it is ready for them. */
   isReady?: boolean
-  /** How your Myco-Pal feels at rest: tired, wilting, cold (from the plan's limits and the cache). */
+  /** How your Myco-Brawn feels at rest: tired, wilting, cold (from the plan's limits and the cache). */
   mood?: Mood
   /** A snack the person gave it by holding the right button: seconds since it began, and whether it is refused. */
   snack?: { since: number; isRefused: boolean }
@@ -321,7 +321,7 @@ export function seat(graph: Graph, places: Map<number, Dot>): Map<number, Dot> {
   return out
 }
 
-/** The words before your Myco-Pal's name at the right of the title: one a day (MST), so it does not change between redraws. */
+/** The words before your Myco-Brawn's name at the right of the title: one a day (MST), so it does not change between redraws. */
 const PAL_TAGS = ['with', 'ft.', 'w/', 'tended by', 'starring']
 
 /** "with CLAWDYN" (or "via MYCO-PANEL" without a name) at the right of the title, where the whole title leaves room. */
@@ -391,7 +391,7 @@ export const WORKING = { thinking: 'think', reading: 'used', searching: 'look', 
 const TOGETHER_H = 18
 const POCKET_U = { cols: 2 + 1 + 5, rows: 2 + 1 + 10 }
 
-/** The colony in the latest map drawing, in map units, for the blurred view behind your Myco-Pal in its pocket. */
+/** The colony in the latest map drawing, in map units, for the blurred view behind your Myco-Brawn in its pocket. */
 let backdrop:
   | { threads: { color: string; bits: Bits }[]; dots: { x: number; y: number; r: number; color: string }[]; at: Dot; route?: { t: number; p: Dot }[]; landings?: Landing[] }
   | undefined
@@ -401,7 +401,7 @@ const BEHIND_ZOOM = 2.2
 
 /**
  * The map around where the crab stands, magnified and out of focus, in big soft pixels: what would be behind your
- * Myco-Pal. `screen` is the pocket's screen in screen pixels, `k` screen pixels to a map unit, `b` the pixel size.
+ * Myco-Brawn. `screen` is the pocket's screen in screen pixels, `k` screen pixels to a map unit, `b` the pixel size.
  */
 function behind(screen: Box, k: number, b: number, pad = { l: 0, r: 0, t: 0, b: 0 }, zoom = BEHIND_ZOOM): string {
   if (!backdrop) return ''
@@ -460,7 +460,7 @@ function behind(screen: Box, k: number, b: number, pad = { l: 0, r: 0, t: 0, b: 
 /** What the big crab is doing in a scene, as its motion: what Claude does while it works, else at rest. */
 const doingMotion = (scene: Scene): Motion => (scene.isRunning && scene.activity && scene.activity in WORKING ? scene.activity : 'calm')
 
-/** The pocket's big button in the latest map drawing, in pane pixels: a click there makes your Myco-Pal wave. */
+/** The pocket's big button in the latest map drawing, in pane pixels: a click there makes your Myco-Brawn wave. */
 export let mapButton: { left: number; top: number; width: number; height: number } | undefined
 /** The pocket's small buttons in the latest map drawing, in pane pixels: hold the right one for a snack; the left one
  * cleans up. */
@@ -769,11 +769,11 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
 /** What can be left in the pocket for the left button to clean up, and what leaves it. */
 export type MessKind = 'rot' | 'bug' | 'crumbs' | 'cobweb' | 'knot' | 'puddle'
 
-/** What your Myco-Pal does to clean each mess up. */
+/** What your Myco-Brawn does to clean each mess up. */
 export const CLEANS: Record<MessKind, Motion> = { rot: 'cleaning', cobweb: 'brushing', bug: 'flicking', crumbs: 'blowing', knot: 'tugging', puddle: 'stomping' }
 
 /**
- * A mess in the pocket, drawn in the pocket's pixels, each in its own place, and how it goes when your Myco-Pal
+ * A mess in the pocket, drawn in the pocket's pixels, each in its own place, and how it goes when your Myco-Brawn
  * cleans it up (`cleaning` seconds in, timed to its `CLEANS` script):
  * - rot: a mound of dead mycelium by its left foot, still; swept off to the left in clumps.
  * - bug: a beetle crawling to and fro before its feet; bonked, it flips on its back and wiggles, then is flicked off
@@ -1213,12 +1213,12 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
     const look = lookAt(now)
     const still = isStill ? (active >= 0 && places.has(active) ? foot(active) : middle) : undefined
     const way = still ? [{ t: 0, p: still }] : legs.length ? route(legs, now) : [{ t: 0, p: middle }]
-    // Behind your Myco-Pal in its pocket: where the map's crab ends up.
+    // Behind your Myco-Brawn in its pocket: where the map's crab ends up.
     if (backdrop) {
       backdrop.at = way[way.length - 1]!.p
       // Its walk still to come, for the view in the pocket to pan along.
       backdrop.route = way.length > 1 ? way : undefined
-      // When the map's crab lands on each note, for your Myco-Pal to soak up the same colours at the same moments.
+      // When the map's crab lands on each note, for your Myco-Brawn to soak up the same colours at the same moments.
       backdrop.landings = legs.map(leg => ({ at: leg.end, color: colorOf(leg.path), n: leg.n }))
     }
     if (way.length === 1) {
@@ -1649,7 +1649,7 @@ function worth(cells: Partial<Record<Cell, Box>>): number {
   if (changes) v += lines(changeLines(changes), 30, 10) + 0.05 * Math.min(changes.w, 420)
   if (crab) {
     const u = crabSize(crab)
-    // Your Myco-Pal's pocket is worth a size or two over a little more map (the owner's choice, 2026-12-11).
+    // Your Myco-Brawn's pocket is worth a size or two over a little more map (the owner's choice, 2026-12-11).
     // ...but never by bending the colony out of its square.
     const bonus = long <= short * 1.2 ? 60 : 0
     v += 40 * Math.min(5, u) + bonus * Math.max(0, Math.min(7, u) - 4) + 12 * Math.max(0, Math.min(8, u) - 7) - (Math.max(crab.w, crab.h) > 2.2 * Math.min(crab.w, crab.h) ? 10 : 0)
@@ -1803,7 +1803,7 @@ function changesCell(scene: Scene, box: Box): string {
 }
 
 /**
- * Your Myco-Pal in its pocket alone, as big as `scene.width` by `scene.height` takes (the Tools tab's room left over),
+ * Your Myco-Brawn in its pocket alone, as big as `scene.width` by `scene.height` takes (the Tools tab's room left over),
  * the map's view behind it as the latest map drawing left it. Also where the crab and the pocket's button are, in
  * pane pixels, for the click spots; the map's own spots are left as they were.
  */

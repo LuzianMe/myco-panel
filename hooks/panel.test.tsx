@@ -159,7 +159,7 @@ test('the pane shows used notes and what needs attention', async ($, on) => {
     }
     await ui.press({ key: 'links' })
     expect(await ui.find({ type: 'Link' })).toBeDefined()
-    // Your Myco-Pal's name, editable above the maintenance chores.
+    // Your Myco-Brawn's name, editable above the maintenance chores.
     await ui.press({ key: 'pal-edit' })
     expect(await ui.find({ type: 'Input', key: 'pal-name' } as never)).toBeDefined()
     await ui.press({ key: 'pal-she' })

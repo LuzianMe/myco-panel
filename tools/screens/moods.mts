@@ -1,4 +1,4 @@
-// The moods picture for the README: your Myco-Pal at rest when the 5-hour limit is nearly spent, the 7-day one, the
+// The moods picture for the README: your Myco-Brawn at rest when the 5-hour limit is nearly spent, the 7-day one, the
 // cache cooling and cold, and tired in the frost. Writes moods.html to the folder given (default: this folder) and
 // shoots it, paused at 2.4 s, to ../../assets/moods.png with shoot.py (PYTHON=a Python with Playwright).
 import { writeFileSync } from 'node:fs'

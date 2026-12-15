@@ -785,7 +785,7 @@ export type FaceName = keyof typeof FACES
 export type Motion = 'calm' | 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'water' | 'typing' | 'gear' | 'ready' | 'strolling' | 'harvesting' | 'refusing' | 'cleaning' | 'brushing' | 'flicking' | 'blowing' | 'tugging' | 'stomping' | 'tired' | 'wilting'
 
 /**
- * How your Myco-Pal feels, from the plan's limits and the prompt cache: tired when the 5-hour limit is nearly spent,
+ * How your Myco-Brawn feels, from the plan's limits and the prompt cache: tired when the 5-hour limit is nearly spent,
  * wilting when the 7-day one is, shivering now and then in falling snow in the last 15
  * minutes before the cache goes cold (`chillLeft` ms left), snow piling on the floor as it nears; once cold, still,
  * frosted, in a full drift. Wilting wins over tired; the
@@ -1917,7 +1917,7 @@ export function bigCrabLooks(x: number, y: number, u: number, pose: Pose, landed
  */
 /** The walk so far (each landing's time and colours), in a walk of `total` ms: for the colours still fading in. */
 type Glow = { history: { t: number; landed: string[] }[]; total: number }
-/** How long a colour takes to seep into your Myco-Pal after a landing, in ms (the creep, the fade and the glow). */
+/** How long a colour takes to seep into your Myco-Brawn after a landing, in ms (the creep, the fade and the glow). */
 export const SEEP_MS = 3800
 
 export function bigCrabWalk(x: number, y: number, u: number, pose: Pose, timeline: { t: number; landed: string[] }[], loop?: Clock, motion: Motion = 'calm', gaze?: FaceName, toolOut?: number, scratch?: number, inPlace = false, mood?: Mood): string {
@@ -1981,7 +1981,7 @@ export const pocketSize = (sw: number, sh: number): { cols: number; rows: number
 })
 
 /**
- * Your Myco-Pal's pocket home: a sponge shell in the map's colors with a mushroom sprouting from its top, a dark screen
+ * Your Myco-Brawn's pocket home: a sponge shell in the map's colors with a mushroom sprouting from its top, a dark screen
  * with a mycelium mat for a floor, and three mushroom-cap buttons. `sw`, `sh` are the screen in pocket pixels of
  * `d` screen pixels; the screen's top left is at pocket pixel (POCKET_SIDE, POCKET_TOP).
  */

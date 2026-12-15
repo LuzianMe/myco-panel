@@ -46,25 +46,25 @@ const trailAtom = atom({ plugin: 'myco-panel', key: 'trail' } as const, [] as st
 const askAtom = atom({ plugin: 'myco-panel', key: 'ask' } as const, '', { shape: 'ask-1' })
 const mapAtom = atom({ plugin: 'myco-panel', key: 'mapUrl' } as const, '', { shape: 'map-1' })
 const askedAtom = atom({ plugin: 'myco-panel', key: 'mapAsked' } as const, false, { shape: 'asked-1' })
-// While your Myco-Pal's name is being typed on the Tools tab, and the name itself (so the panel redraws with it).
+// While your Myco-Brawn's name is being typed on the Tools tab, and the name itself (so the panel redraws with it).
 const namingAtom = atom({ plugin: 'myco-panel', key: 'isNamingPal' } as const, false, { shape: 'naming-1' })
 const palAtom = atom({ plugin: 'myco-panel', key: 'palName' } as const, '', { shape: 'pal-1' })
 const pronounAtom = atom({ plugin: 'myco-panel', key: 'palPronoun' } as const, '', { shape: 'pronoun-1' })
 // Bumped when Claude Code reports new usage figures, and each minute while the prompt cache cools, to redraw the line.
 /** When the session started, for the time together under the pocket. */
 let startedAt = 0
-/** When the pocket's big button was last pressed: your Myco-Pal waves for a few seconds. */
+/** When the pocket's big button was last pressed: your Myco-Brawn waves for a few seconds. */
 let wavedAt = 0
 const WAVE_MS = 3500
 const waveAtom = atom({ plugin: 'myco-panel', key: 'wave' } as const, 0, { shape: 'wave-1' })
-/** A click on the pocket's right button gives your Myco-Pal a snack: the harvest, at rest, once. More than
+/** A click on the pocket's right button gives your Myco-Brawn a snack: the harvest, at rest, once. More than
  * `FULL_AFTER` within `FULL_MS` and it is full: it refuses the next until one of those is old enough. */
 const SNACK_MS = HARVEST.loop * 1000
 const FULL_AFTER = 3
 const FULL_MS = 120_000
 let eaten: number[] = []
 const snackAtom = atom({ plugin: 'myco-panel', key: 'snack' } as const, { at: 0, isRefused: false }, { shape: 'snack-1' })
-/** Rot left in the pocket after work (`seed` 0: none), and when the left button sent your Myco-Pal to clean it up.
+/** Rot left in the pocket after work (`seed` 0: none), and when the left button sent your Myco-Brawn to clean it up.
  * It stays, still, until then. */
 const ROT_CHANCE = 0.25
 let toolsThisTurn = 0
@@ -128,8 +128,8 @@ const viewAtom = atom({ plugin: 'myco-panel', key: 'view' } as const, 'map' as '
 const crabAtom = atom({ plugin: 'myco-panel', key: 'crab' } as const, [] as Step[], { shape: 'crab-1' })
 const tickAtom = atom({ plugin: 'myco-panel', key: 'crabTick' } as const, 0, { shape: 'tick-1' })
 // When the funguy last scratched under its cap (at random while at rest, or after five quick clicks on it).
-/** What the person calls their Myco-Pal (the crab in the panel); set with /myco-panel name, kept across sessions. */
-const PAL = 'Myco-Pal'
+/** What the person calls their Myco-Brawn (the crab in the panel); set with /myco-panel name, kept across sessions. */
+const PAL = 'Myco-Brawn'
 let palName = PAL
 // What is typed in the name field so far, for its Save button.
 let palDraft = ''
@@ -217,7 +217,7 @@ function usageParts(limits: readonly { kind: string; percentUsed: number; resets
 }
 
 /**
- * How your Myco-Pal feels: tired when the 5-hour limit is past 75% and nearly spent, wilting when the 7-day one is
+ * How your Myco-Brawn feels: tired when the 5-hour limit is past 75% and nearly spent, wilting when the 7-day one is
  * past 80% and nearly spent (`strained`), in falling snow the last 15 minutes before the cache goes cold (piling on the
  * floor as it nears), frosted and still in a full drift once cold.
  * The demo shows its own.
@@ -249,10 +249,10 @@ function strained(limit: { percentUsed: number; resetsAt?: string } | undefined,
   return gone <= 0 || limit.percentUsed / gone >= 95
 }
 
-/** Your Myco-Pal's first name, for Claude's own lines; none while it is plain Myco-Pal. */
+/** Your Myco-Brawn's first name, for Claude's own lines; none while it is plain Myco-Brawn. */
 const palFirst = (): string | undefined => (palName === PAL ? undefined : palName.trim().split(/\s+/)[0])
 
-/** How the spinner refers to your Myco-Pal between its names: "she", "he", "they" or "it"; set with /myco-panel pronoun. */
+/** How the spinner refers to your Myco-Brawn between its names: "she", "he", "they" or "it"; set with /myco-panel pronoun. */
 const PRONOUNS: Record<string, [string, string]> = { she: ['She', "She's"], he: ['He', "He's"], they: ['They', "They're"], it: ['It', "It's"] }
 let palPronoun = 'they'
 // This turn's spinner lines, each kept as first said so a redraw does not flip it, and how many there were.
@@ -271,7 +271,7 @@ async function palFirstOf($: EngineInterface): Promise<string | undefined> {
   return palFirst()
 }
 
-/** Sets how Claude's working line calls your Myco-Pal between its names, keeps it, and redraws the Tools tab. */
+/** Sets how Claude's working line calls your Myco-Brawn between its names, keeps it, and redraws the Tools tab. */
 async function pronounPal($: EngineInterface, given: string) {
   if (!(given in PRONOUNS)) return
   palPronoun = given
@@ -279,7 +279,7 @@ async function pronounPal($: EngineInterface, given: string) {
   await update($, pronounAtom, () => given)
 }
 
-/** Names the Myco-Pal (empty: plain Myco-Pal again), keeps it, and redraws so the panel shows it. */
+/** Names the Myco-Brawn (empty: plain Myco-Brawn again), keeps it, and redraws so the panel shows it. */
 async function namePal($: EngineInterface, given: string) {
   const name = given.trim().slice(0, 32)
   palName = name || PAL
@@ -754,7 +754,7 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // Claude's spinner says who is at work: "Clawdyn is sauteing…", by your Myco-Pal's first name; unnamed, untouched.
+  // Claude's spinner says who is at work: "Clawdyn is sauteing…", by your Myco-Brawn's first name; unnamed, untouched.
   // On the desktop the row shows the step ("Reading services.md"), carried as the word or as a message.
   on('ui.render', { component: 'Spinner' }, async ($, e, next) => {
     const first = await palFirstOf($)
@@ -788,12 +788,12 @@ export const register: Register = (on, options) => {
     if (wanted === 'size') return { text: `Pane last drawn: ${lastSize}` }
     // A demo of the funguy at work, to watch its tools without a turn: on, it works with a new tool every few
     // seconds, getting each out from under its cap; run again to stop.
-    // Naming your pal: "/myco-panel name Clawdium"; "/myco-panel name" alone says it, "name -" goes back to Myco-Pal.
+    // Naming your pal: "/myco-panel name Clawdium"; "/myco-panel name" alone says it, "name -" goes back to Myco-Brawn.
     if (wanted === 'name' || wanted.startsWith('name ')) {
       const given = wanted.slice(4).trim().slice(0, 32)
-      if (!given) return { text: `MyCo-Panel: your Myco-Pal is called ${palName}. Rename it with /myco-panel name <name>.` }
+      if (!given) return { text: `MyCo-Panel: your Myco-Brawn is called ${palName}. Rename it with /myco-panel name <name>.` }
       await namePal($, given === '-' ? '' : given)
-      return { text: palName === PAL ? 'MyCo-Panel: your pal is plain Myco-Pal again.' : `MyCo-Panel: your Myco-Pal is now called ${palName}.` }
+      return { text: palName === PAL ? 'MyCo-Panel: your pal is plain Myco-Brawn again.' : `MyCo-Panel: your Myco-Brawn is now called ${palName}.` }
     }
     // "/myco-panel pronoun she": how Claude's working line calls your pal between its names.
     if (wanted === 'pronoun' || wanted.startsWith('pronoun ')) {
@@ -899,7 +899,7 @@ export const register: Register = (on, options) => {
     if ((e.element === 'funguy-map' || e.element === 'funguy') && e.data === 'poke') await pokeFunguy($)
     // The right button: a snack (a click during one changes nothing).
     if (e.element === 'pocket-right' && e.data === 'down') await snackNow($)
-    // The left button: your Myco-Pal cleans up the rot, if there is any.
+    // The left button: your Myco-Brawn cleans up the rot, if there is any.
     if (e.element === 'pocket-left' && e.data === 'down') await cleanNow($)
     if (e.element === 'pocket-button' && e.data === 'wave') {
       wavedAt = await $.clock.now()
@@ -1217,7 +1217,7 @@ export const register: Register = (on, options) => {
               {Client ? <Client key="funguy-map" module="./poke.tsx" width={Math.round(mapCrab.width / COLUMN_PX)} height={Math.round(mapCrab.height / ROW_PX)} /> : null}
             </Box>
           ) : null}
-          {/* Over the pocket's big button: a press and your Myco-Pal waves. */}
+          {/* Over the pocket's big button: a press and your Myco-Brawn waves. */}
           {mapButton && Client ? (
             // Kept inside the drawing: rounded past its last row, the area would make the pane scroll.
             <Box key="pocket-spot" position="absolute" top={Math.min(Math.round(mapButton.top / ROW_PX), Math.floor(height / ROW_PX) - 1)} left={Math.round(mapButton.left / COLUMN_PX)}>
@@ -1451,7 +1451,7 @@ export const register: Register = (on, options) => {
       upkeep = headed('MAINTENANCE')
       linked = headed('NOTES MAP')
     }
-    // The Tools tab's height besides its tiles, in pane pixels: tabs, strips, your Myco-Pal's name (one or two lines and
+    // The Tools tab's height besides its tiles, in pane pixels: tabs, strips, your Myco-Brawn's name (one or two lines and
     // its Edit), the headings and the map's lines, which wrap on a narrow pane.
     const palSheet = view === 'links' && canSpell(palName) ? drawPalName(palName, Math.min(width, 720)) : undefined
     const isPalStacked = !palSheet || palSheet.width + 7 * COLUMN_PX > Math.min(width, 720)
@@ -1497,7 +1497,7 @@ export const register: Register = (on, options) => {
         </Box>
       )
     }
-    // Your Myco-Pal's name above the chores: drawn in the panel's pixel letters, "Edit" opens a field to rename it.
+    // Your Myco-Brawn's name above the chores: drawn in the panel's pixel letters, "Edit" opens a field to rename it.
     let palCard = null
     if (view === 'links') {
       const isNaming = await read($, namingAtom)
@@ -1511,7 +1511,7 @@ export const register: Register = (on, options) => {
       }
       palCard = (
         <Box flexDirection="column" marginBottom={1}>
-          <Text dimColor>Your Myco-Pal</Text>
+          <Text dimColor>Your Myco-Brawn</Text>
           {isNaming ? (
             <Box flexDirection="column" gap={1}>
               <Box width={Math.floor(Math.min(width, 720) / COLUMN_PX)}>
@@ -1601,7 +1601,7 @@ export const register: Register = (on, options) => {
       // A scratch under the cap is done in the plain pose, its right claw free.
       const scratch = scratchAt(await read($, scratchAtom), now, isRunning)
       const Client = e.surface === 'desktop' ? $.ui.resolve(e).Client : undefined
-      // Tools: your Myco-Pal in its pocket, as on the map, as big as the room left takes; a press on the pocket's
+      // Tools: your Myco-Brawn in its pocket, as on the map, as big as the room left takes; a press on the pocket's
       // button waves, a click on the pal pokes it (and in the demo, shows the next animation).
       const room = rows * ROW_PX - taken
       // The Tools estimate above is cautious (spare rows so nothing scrolls); measured in the app (2026-12-11) about
