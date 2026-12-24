@@ -223,7 +223,7 @@ export type Scene = {
   /** How your Myco-Brawn feels at rest: tired, wilting, cold (from the plan's limits and the cache). */
   mood?: Mood
   /** A snack the person gave it by holding the right button: seconds since it began, and whether it is refused. */
-  snack?: { since: number; isRefused: boolean }
+  snack?: { since: number; isRefused: boolean; crumbs?: number }   // crumbs: the seed of the crumbs it will leave on the floor (they fall in the bites and stay); none: they fall and fade
   /** Rot left in its pocket after work, for the left button: `seed` picks its shape; `cleaning` is seconds since
    * the button sent it to clean it up. */
   mess?: { kind?: MessKind; seed: number; cleaning?: number }
@@ -748,8 +748,26 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     // Eaten, nothing is left of the cap while the stub sinks; the button fades back in once it is down.
     const back = `<animate attributeName="opacity" ${spline([[0, '1'], [H.sunk, '1'], [H.sunk + 0.01, '0'], [H.sunk + 0.6, '1'], [P, '1']])}/>`
     // The stem and the crumbs behind the crab; the cap in front of it, so it is held in the claw and eaten before the face.
+    // Crumbs fall from its mouth in the bites. The ones it will leave land where the mess draws them and stay; otherwise a few fade as they land.
+    const leaves = snack?.crumbs !== undefined
+    const floorY = y + BIG.rows * u
+    const falling = refused ? '' : floorCrumbs(snack?.crumbs ?? 3, x, u, d, floorY, leaves ? 13 : 6)
+      .map((one, k) => {
+        const b3 = k % 3
+        const start = H.bites[b3]! + 0.03 + Math.floor(k / 3) * 0.05
+        const land = start + 0.55 + (one.top - mouth.y) / (8 * u) * 0.1
+        const dx = mouth.x + (b3 - 1) * u - one.cx
+        const dy = mouth.y - one.top
+        const sideways = `<animateTransform attributeName="transform" type="translate" ${spline([[0, `${n(dx)} 0`], [start, `${n(dx)} 0`], [land, '0 0'], [P, '0 0']], '.2 .5 .6 1')}/>`
+        const down = `<animateTransform attributeName="transform" type="translate" ${spline([[0, `0 ${n(dy)}`], [start, `0 ${n(dy)}`], [land, '0 0'], [P, '0 0']], '.5 0 1 .6')}/>`
+        const shown: [number, string][] = leaves
+          ? [[0, '0'], [start, '0'], [start + 0.01, '1'], [P, '1']]
+          : [[0, '0'], [start, '0'], [start + 0.01, '1'], [land - 0.05, '1'], [land + 0.12, '0'], [P, '0']]
+        return `<g opacity="0"><animate attributeName="opacity" calcMode="linear" values="${shown.map(v => v[1]).join(';')}" keyTimes="${shown.map(v => t(v[0])).join(';')}" ${timing}/><g>${sideways}<g>${down}${one.art}</g></g></g>`
+      })
+      .join('')
     side = stem + crumbs
-    cap = `<g>${motion}<g>${carry}<g transform="translate(0 ${n(-mid)})"><g>${size}<g transform="translate(${n(-base.x)} ${n(-base.y + mid)})">${refused ? home.side.svg + wilt : `${biteMask}<g mask="url(#${biteId})"><g>${back}${home.side.svg}</g></g>`}</g></g></g></g></g>`
+    cap = `<g>${motion}<g>${carry}<g transform="translate(0 ${n(-mid)})"><g>${size}<g transform="translate(${n(-base.x)} ${n(-base.y + mid)})">${refused ? home.side.svg + wilt : `${biteMask}<g mask="url(#${biteId})"><g>${back}${home.side.svg}</g></g>`}</g></g></g></g></g>${falling}`
   }
   // Watering: the overgrowth, across the whole screen, behind the crab; the late ones come up in front of it.
   let grown = { back: '', front: '' }
@@ -771,6 +789,23 @@ export type MessKind = 'rot' | 'bug' | 'crumbs' | 'cobweb' | 'knot' | 'puddle'
 
 /** What your Myco-Brawn does to clean each mess up. */
 export const CLEANS: Record<MessKind, Motion> = { rot: 'cleaning', cobweb: 'brushing', bug: 'flicking', crumbs: 'blowing', knot: 'tugging', puddle: 'stomping' }
+
+const CRUMB_COLORS = ['#e0b877', '#b5874a', '#f3dcae']
+/** The crumbs a snack leaves on the floor (13 of them, a seed's layout): the mess draws them and the bites let them fall to the same places. */
+function floorCrumbs(seed: number, x: number, u: number, d: number, floor: number, count = 13) {
+  const rnd = (salt: number) => noise(seed * 13.7 + salt)
+  const from = x - u
+  const span = (BIG.cols + 2) * u
+  return Array.from({ length: 13 }, (_, k) => {
+    const cx = from + ((k + 0.5) / 13) * span + (rnd(k * 2.3) - 0.5) * 2 * d
+    const big = rnd(k * 5.1) < 0.4
+    const bits: Bits = new Map()
+    set(bits, 0, 0, k % 3)
+    if (big) [[1, 0], [0, -1], [1, -1]].forEach(([c, r], m) => set(bits, c!, r! + 1, (k + m + 1) % 3))
+    const top = floor - (big ? 2 : 1) * d - (rnd(k * 8.7) < 0.3 ? d : 0)
+    return { cx, top, art: paint(bits, CRUMB_COLORS, cx, top, d), left: cx < x + (BIG.cols / 2) * u }
+  }).slice(0, count)
+}
 
 /**
  * A mess in the pocket, drawn in the pocket's pixels, each in its own place, and how it goes when your Myco-Brawn
@@ -885,18 +920,7 @@ function messy(kind: MessKind, x: number, y: number, u: number, d: number, glass
 
   if (kind === 'crumbs') {
     // Crumbs over the whole floor, some big; in front of its feet.
-    const colors = ['#e0b877', '#b5874a', '#f3dcae']
-    const from = x - u
-    const span = (BIG.cols + 2) * u
-    const crumbs = Array.from({ length: 13 }, (_, k) => {
-      const cx = from + ((k + 0.5) / 13) * span + (rnd(k * 2.3) - 0.5) * 2 * d
-      const big = rnd(k * 5.1) < 0.4
-      const bits: Bits = new Map()
-      set(bits, 0, 0, k % 3)
-      if (big) [[1, 0], [0, -1], [1, -1]].forEach(([c, r], m) => set(bits, c!, r! + 1, (k + m + 1) % 3))
-      const top = floor - (big ? 2 : 1) * d - (rnd(k * 8.7) < 0.3 ? d : 0)
-      return { cx, top, art: paint(bits, colors, cx, top, d), left: cx < x + (BIG.cols / 2) * u }
-    })
+    const crumbs = floorCrumbs(seed, x, u, d, floor)
     if (cleaning === undefined) return { back: '', front: crumbs.map(one => one.art).join('') }
     // Blown off both ways from 1.2, the nearest first, each in its own arc, tumbling, gone past the screen's edge.
     const mouth = x + 15.5 * u
