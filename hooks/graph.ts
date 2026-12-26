@@ -223,7 +223,7 @@ export type Scene = {
   /** How your Myco-Brawn feels at rest: tired, wilting, cold (from the plan's limits and the cache). */
   mood?: Mood
   /** A snack the person gave it by holding the right button: seconds since it began, and whether it is refused. */
-  snack?: { since: number; isRefused: boolean; crumbs?: number }   // crumbs: the seed of the crumbs it will leave on the floor (they fall in the bites and stay); none: they fall and fade
+  snack?: { since: number; isRefused: boolean; crumbs?: number }   // crumbs: the seed of the crumbs it will leave on the floor (they fall in the bites and stay); none: nothing falls
   /** Rot left in its pocket after work, for the left button: `seed` picks its shape; `cleaning` is seconds since
    * the button sent it to clean it up. */
   mess?: { kind?: MessKind; seed: number; cleaning?: number }
@@ -748,10 +748,10 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     // Eaten, nothing is left of the cap while the stub sinks; the button fades back in once it is down.
     const back = `<animate attributeName="opacity" ${spline([[0, '1'], [H.sunk, '1'], [H.sunk + 0.01, '0'], [H.sunk + 0.6, '1'], [P, '1']])}/>`
     // The stem and the crumbs behind the crab; the cap in front of it, so it is held in the claw and eaten before the face.
-    // Crumbs fall from its mouth in the bites. The ones it will leave land where the mess draws them and stay; otherwise a few fade as they land.
-    const leaves = snack?.crumbs !== undefined
+    // Crumbs fall from its mouth in the bites. They land where the mess draws them and stay; a snack that leaves none drops none (ones that fell and faded looked like a flash).
+    const seed = snack?.crumbs
     const floorY = y + BIG.rows * u
-    const falling = refused ? '' : floorCrumbs(snack?.crumbs ?? 3, x, u, d, floorY, leaves ? 13 : 6)
+    const falling = refused || seed === undefined ? '' : floorCrumbs(seed, x, u, d, floorY)
       .map((one, k) => {
         const b3 = k % 3
         const start = H.bites[b3]! + 0.03 + Math.floor(k / 3) * 0.05
@@ -760,9 +760,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
         const dy = mouth.y - one.top
         const sideways = `<animateTransform attributeName="transform" type="translate" ${spline([[0, `${n(dx)} 0`], [start, `${n(dx)} 0`], [land, '0 0'], [P, '0 0']], '.2 .5 .6 1')}/>`
         const down = `<animateTransform attributeName="transform" type="translate" ${spline([[0, `0 ${n(dy)}`], [start, `0 ${n(dy)}`], [land, '0 0'], [P, '0 0']], '.5 0 1 .6')}/>`
-        const shown: [number, string][] = leaves
-          ? [[0, '0'], [start, '0'], [start + 0.01, '1'], [P, '1']]
-          : [[0, '0'], [start, '0'], [start + 0.01, '1'], [land - 0.05, '1'], [land + 0.12, '0'], [P, '0']]
+        const shown: [number, string][] = [[0, '0'], [start, '0'], [start + 0.01, '1'], [P, '1']]
         return `<g opacity="0"><animate attributeName="opacity" calcMode="linear" values="${shown.map(v => v[1]).join(';')}" keyTimes="${shown.map(v => t(v[0])).join(';')}" ${timing}/><g>${sideways}<g>${down}${one.art}</g></g></g>`
       })
       .join('')
