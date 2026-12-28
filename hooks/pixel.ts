@@ -1125,9 +1125,9 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   for (const key of parts.grip.bits.keys()) parts.reach.ground.delete(key)
   for (const key of parts.reach.bits.keys()) parts.grip.ground.delete(key)
   // The arms it stands on: no dark edge of another arm or of a thing it holds cuts them.
-  const stands = STAND.filter((one, k) => pose !== 'changes' || k > 1)
-  const standing = new Set(stands.flatMap(one => [...tentacle(one.path).keys()]))
-  for (const one of [parts.held, parts.side]) for (const key of standing) one.ground.delete(key)
+  const standing = new Set(STAND.flatMap(one => [...tentacle(one.path).keys()]))
+  // (The scroll keeps its edge: it stands right in front of them.)
+  for (const key of standing) parts.held.ground.delete(key)
   // Nor does the body's edge cut the arms it stands on, which start under it.
   for (const key of [...parts.body.ground.keys()]) if (Math.floor(key / WIDE) > BIG_AT.row + BIG_BASE.length - 2) parts.body.ground.delete(key)
   // A colour just soaked up creeps over its part from the pixel nearest the ground, each ring of the old colour
@@ -1303,6 +1303,7 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   // Extras around it, free to glide: bubbles while thinking, a page turning while reading.
   let around = ''
   let behindCrab = ''
+  let sprouts = ''
   if (loop && motion === 'thinking') {
     const T = 4.8
     // Pops in at `on` seconds and stays till `off` (or fades out at the end).
@@ -1346,7 +1347,7 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
           .join('')
       : ''
     around += drops
-    if (!inPlace) behindCrab = overgrowth({ x: x - u, y: y - u, w: (BIG_SIZE.cols + 2) * u, h: (BIG_SIZE.rows + 2) * u }, x + 30.5 * u, y + BIG_SIZE.rows * u, u, since, loop !== undefined, 0.4).back
+    if (!inPlace) ({ back: behindCrab, front: sprouts } = overgrowth({ x: x - u, y: y - u, w: (BIG_SIZE.cols + 2) * u, h: (BIG_SIZE.rows + 2) * u }, x + 30.5 * u, y + BIG_SIZE.rows * u, u, since, loop !== undefined, 0.4))
   }
   if (motion === 'ready') {
     // A speech bubble up at the right with a "!", its tail toward the cap; it pops a little with each hop.
@@ -1713,7 +1714,7 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
     })
     return paint(ground, [GROUND], x - u, y - u, u) + `<g transform="translate(${r1(x - u)} ${r1(y - u)}) scale(${u})" fill="none" stroke-width="1.08">${arms.join('')}</g>`
   }
-  const stand = (odd: number) => limbs(stands.filter((_, k) => k % 2 === odd), odd + 1, standing)
+  const stand = (odd: number) => limbs(STAND.filter((_, k) => k % 2 === odd), odd + 1, standing)
   const HOLDS: (ReachName | undefined)[] = ['book', 'lens', 'can', 'letter', 'keys']
   const free = (side: 'L' | 'R', only = 0): string => {
     const name = reachOf(side)
@@ -1786,7 +1787,7 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
     }
     floorSnow = paint(bits, mood.chill === 'cold' ? ['#e3f4ff', '#b9dcf0'] : ['#ffffff', '#dfeaf6'], x - 2 * u - h, y + BIG_SIZE.rows * u - 9 * h, h)
   }
-  return `${behindCrab}<g>${shiver}<g>${inPlace ? '' : xOnly(script.walk)}${legs}<g>${xy(script.body)}${skin}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g></g>${floorSnow}${weather}`
+  return `${behindCrab}<g>${shiver}<g>${inPlace ? '' : xOnly(script.walk)}${legs}<g>${xy(script.body)}${skin}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g></g>${sprouts}${floorSnow}${weather}`
 }
 let lensCount = 0
 /** How long the overgrowth after a watering goes on spreading, in seconds; then it holds. */
@@ -1899,7 +1900,7 @@ export function overgrowth(box: { x: number; y: number; w: number; h: number }, 
     byTone[h.depth === 0 ? 0 : h.depth <= 2 ? 1 : 2] += `<path d="${pathOf(h.cells)}" stroke-dasharray="${hidden} ${hidden + c}" stroke-dashoffset="${w0(shown)}">${grow}</path>`
   }
   let defs = ''
-  let back = `<g fill="none" stroke-width="${c}" stroke-linecap="square" stroke-linejoin="miter" shape-rendering="crispEdges">${byTone.map((one, i) => (one ? `<g ${tones[i]}>${one}</g>` : '')).join('')}</g>`
+  const back = `<g fill="none" stroke-width="${c}" stroke-linecap="square" stroke-linejoin="miter" shape-rendering="crispEdges">${byTone.map((one, i) => (one ? `<g ${tones[i]}>${one}</g>` : '')).join('')}</g>`
   const all: [number, number, number][] = grown.flatMap(h => h.cells.map(([ci, cj]) => [ci, cj, h.depth] as [number, number, number]))
   // Mushrooms: the first where the drops landed, then just two more, late, on the floor where the mycelium has run.
   const snap = (v: number) => gx + Math.round((v - gx) / u) * u
@@ -1911,6 +1912,8 @@ export function overgrowth(box: { x: number; y: number; w: number; h: number }, 
   const px2 = (list: [number, number][], color: string) => `<path d="${list.map(([cc, r]) => `M${cc * 10 - 5} ${r * 10}h10v10h-10z`).join('')}" fill="${color}"/>`
   const capArt = px2([[-1, -2], [1, -2]], GILL) + px2([[-2, -3], [-1, -3], [0, -3], [1, -3], [2, -3], [-1, -4], [0, -4], [1, -4], [-1, -5], [1, -5]], CAP) + px2([[-2, -4], [2, -4], [0, -5]], SPOT)
   defs += `<g id="${prefix}m" shape-rendering="crispEdges">${px2([[0, -1], [0, -2], [0, -3]], STEM)}${capArt}</g>`
+  // The mushrooms come up in front of the pal, whose arms cover the floor; the threads stay behind it.
+  let front = ''
   shrooms.forEach((m, i) => {
     if (m.start >= now && !live) return
     const sz = (v: number) => Math.round((v * u) / 10 * 1000) / 1000
@@ -1929,9 +1932,9 @@ export function overgrowth(box: { x: number; y: number; w: number; h: number }, 
         : ''
       art = `<g shape-rendering="crispEdges">${px2([[0, -1], [0, -2], [0, -3], [0, -4]], STEM)}<g>${bob}${capArt}</g></g>`
     }
-    back += `<g transform="translate(${w0(m.x + u / 2)} ${w0(floorY)})"><g transform="scale(${sz(scaleNow)})">${grow}${art}</g></g>`
+    front += `<g transform="translate(${w0(m.x + u / 2)} ${w0(floorY)})"><g transform="scale(${sz(scaleNow)})">${grow}${art}</g></g>`
   })
-  return { back: `<defs>${defs}</defs>` + back, front: '' }
+  return { back, front: `<defs>${defs}</defs>` + front }
 }
 
 /** One round of watering, in seconds: the can tips, the drops fall, the little mushroom comes up. */

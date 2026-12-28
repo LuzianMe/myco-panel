@@ -765,7 +765,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
       .join('')
     cap = `${stem}${crumbs}<g>${motion}<g>${carry}<g transform="translate(0 ${n(-mid)})"><g>${size}<g transform="translate(${n(-base.x)} ${n(-base.y + mid)})">${refused ? home.side.svg + wilt : `${biteMask}<g mask="url(#${biteId})"><g>${back}${home.side.svg}</g></g>`}</g></g></g></g></g>${falling}`
   }
-  // Watering: the overgrowth, across the whole screen, behind the crab; the late ones come up in front of it.
+  // Watering: the overgrowth, across the whole screen, its threads behind the crab, its mushrooms in front.
   let grown = { back: '', front: '' }
   if (pose === 'water') {
     const since = scene.toolOut !== undefined ? scene.toolOut - 0.55 * TOOL_OUT_S : undefined
