@@ -65,8 +65,9 @@ patch of skin, while its body stays purple: it soaks up what it read.
 Your Myco-Brawn is the octopus in the pocket. It is called *Brawn* because it is the muscle you can see: it shows the work
 itself, visually and as it happens, instead of leaving it abstract or buried in text. When Claude reads, it reads; when
 Claude runs a command, it gets its tools out; when you are needed, it tells you. The one on the map is its mini self,
-showing where it is in your notes, as on a minimap. Name it on the Tools tab or with `/myco-panel name`, and Claude's working
-line uses it: "Clawdyn is reading AGENTS.md…", then "She's searching notes…".
+showing where it is in your notes, as on a minimap. It is called Myco-Brawn until you give it a name of its own, on the
+Tools tab or with `/myco-panel name`; then Claude's working line uses that name: "Mossy is reading AGENTS.md…", then
+"They're searching notes…".
 
 ![Your Myco-Brawn in its pocket, taking out a tool from under its cap and working with it](assets/pal.gif)
 

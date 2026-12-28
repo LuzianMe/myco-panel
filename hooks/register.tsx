@@ -754,7 +754,7 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // Claude's spinner says who is at work: "Clawdyn is sauteing…", by your Myco-Brawn's first name; unnamed, untouched.
+  // Claude's spinner says who is at work: "Mossy is sauteing…", by your Myco-Brawn's first name; unnamed, untouched.
   // On the desktop the row shows the step ("Reading services.md"), carried as the word or as a message.
   on('ui.render', { component: 'Spinner' }, async ($, e, next) => {
     const first = await palFirstOf($)
@@ -776,7 +776,7 @@ export const register: Register = (on, options) => {
     const props = e.props.message !== null ? { ...e.props, message: say(e.props.message) } : { ...e.props, word: say(e.props.word) }
     return next({ ...e, props })
   })
-  // And the line that ends a turn: "Clawdyn baked for 3s".
+  // And the line that ends a turn: "Mossy baked for 3s".
   on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
     const first = await palFirstOf($)
     if (!first) return next(e)
@@ -788,7 +788,7 @@ export const register: Register = (on, options) => {
     if (wanted === 'size') return { text: `Pane last drawn: ${lastSize}` }
     // A demo of the funguy at work, to watch its tools without a turn: on, it works with a new tool every few
     // seconds, getting each out from under its cap; run again to stop.
-    // Naming your pal: "/myco-panel name Clawdium"; "/myco-panel name" alone says it, "name -" goes back to Myco-Brawn.
+    // Naming your pal: "/myco-panel name Mossy"; "/myco-panel name" alone says it, "name -" goes back to Myco-Brawn.
     if (wanted === 'name' || wanted.startsWith('name ')) {
       const given = wanted.slice(4).trim().slice(0, 32)
       if (!given) return { text: `MyCo-Panel: your Myco-Brawn is called ${palName}. Rename it with /myco-panel name <name>.` }

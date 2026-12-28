@@ -324,7 +324,7 @@ export function seat(graph: Graph, places: Map<number, Dot>): Map<number, Dot> {
 /** The words before your Myco-Brawn's name at the right of the title: one a day (MST), so it does not change between redraws. */
 const PAL_TAGS = ['with', 'ft.', 'w/', 'tended by', 'starring']
 
-/** "with CLAWDYN" (or "via MYCO-PANEL" without a name) at the right of the title, where the whole title leaves room. */
+/** "ft. MOSSY CRUMB" (or "via MYCO-PANEL" without a name) at the right of the title, where the whole title leaves room. */
 function palTag(scene: Scene, w: number, titleW: number): string {
   const day = Math.floor((scene.now - 7 * 3_600_000) / 86_400_000)
   const word = scene.pal ? PAL_TAGS[((day % PAL_TAGS.length) + PAL_TAGS.length) % PAL_TAGS.length]! : 'via'
