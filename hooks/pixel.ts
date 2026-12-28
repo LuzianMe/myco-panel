@@ -1113,7 +1113,11 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
         }
       } else if (HOLDS_UP.includes(pose) && 'br'.includes(ch) && isReach(j, i)) put(j <= 11 ? parts.grip : parts.reach, i, j, ch)
       // The ends of its free arms: tentacles draw the whole arm (below).
-      else if ('AR'.includes(ch) || (pose === 'used' && 'ar'.includes(ch))) return
+      // Where one lies on the head, the head's own skin shows: left out, it was a hole.
+      else if ('AR'.includes(ch) || (pose === 'used' && 'ar'.includes(ch))) {
+        const skin = BIG_BASE[j - BIG_AT.row]?.[i - BIG_AT.col] ?? '.'
+        if (skin !== '.') put(parts.body, i, j, skin)
+      }
       else put(parts.body, i, j, ch)
     }),
   )
@@ -1609,7 +1613,8 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
   const panes: Bits = new Map()
   glass.forEach((row, j) => [...row].forEach((ch, i) => ch === 'o' && set(panes, i + 1, j + 1, 0)))
   const tint = panes.size ? paint(panes, ['#bfe6ff'], x - u, y - u, u, [0.22]) : ''
-  const skin = draw(parts.body)
+  // Its own dark edge lies under all of it (`edges`): over an arm, it looked like holes in the skin.
+  const skin = bare(parts.body) + infect(parts.body)
   const body = skin + faces
   // Through a lens: the crab under it, larger, seen only through the glass. The glass moves with
   // the lens and the view with the crab, so the eye slides about inside the lens.
@@ -1674,7 +1679,7 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
       return `<animate attributeName="stroke" values="${kept.map(one => one[1]).join(';')}" keyTimes="${kept.map(one => one[0].toFixed(4)).join(';')}" dur="${r1(total / 1000)}s" fill="freeze"/>`
     }
   })()
-  const limbs = (list: { path: Pt[]; tip: string; from?: number; rub?: Pt; still?: number; only?: number }[], seed: number, over?: Iterable<number>): string => {
+  const limbs = (list: { path: Pt[]; tip: string; from?: number; rub?: Pt; still?: number; only?: number }[], seed: number): { edge: string; art: string } => {
     const cellsAt = (step: number): Map<number, number>[] =>
       list.map((one, k) => {
         const a = (2 * Math.PI * step) / SWAY_N + (k + seed) * 1.3
@@ -1695,7 +1700,6 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
     for (const cells of list.some(one => one.only) ? [] : rounds.flat())
       for (const key of cells.keys())
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((key % WIDE) + dx >= 0 && key + dy * WIDE >= 0 && key + dy * WIDE < 24 * WIDE) ground.set(key + dy * WIDE + dx, 0)
-    for (const key of over ?? []) ground.delete(key)
     // What never moves once, and over it a path to a colour whose shape steps through the round: a drawing a step was twice as long.
     const steps = rounds.map(cells => {
       const bits: Bits = new Map()
@@ -1712,25 +1716,30 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
       const rest = base[code(ch)] ? `<path d="${base[code(ch)]}"/>` : ''
       return `<g stroke="${colors[ch]}">${tones(ch)}${rest}${sway}</g>`
     })
-    return paint(ground, [GROUND], x - u, y - u, u) + `<g transform="translate(${r1(x - u)} ${r1(y - u)}) scale(${u})" fill="none" stroke-width="1.08">${arms.join('')}</g>`
+    return { edge: paint(ground, [GROUND], x - u, y - u, u), art: `<g transform="translate(${r1(x - u)} ${r1(y - u)}) scale(${u})" fill="none" stroke-width="1.08">${arms.join('')}</g>` }
   }
-  const stand = (odd: number) => limbs(STAND.filter((_, k) => k % 2 === odd), odd + 1, standing)
+  const stand = (odd: number) => limbs(STAND.filter((_, k) => k % 2 === odd), odd + 1)
   const HOLDS: (ReachName | undefined)[] = ['book', 'lens', 'can', 'letter', 'keys']
-  const free = (side: 'L' | 'R', only = 0): string => {
+  const free = (side: 'L' | 'R', only = 0): { edge: string; art: string } => {
     const name = reachOf(side)
-    if (!name || (only && !HOLDS.includes(name))) return ''
+    if (!name || (only && !HOLDS.includes(name))) return { edge: '', art: '' }
     const path: Pt[] = REACH[name] as Pt[]
     const still = name === 'curl' || name === 'wilt' ? 1 : name === 'cap' || name === 'up' ? 0.35 : 0
     return limbs([{ only,
       path: side === 'L' ? path : other(path), tip: side === 'L' ? 'a' : 'r', still,
       from: name === 'chin' ? 0.2 : name === 'cap' ? 0.5 : HOLDS.includes(name) ? 0.6 : 0.55,
       rub: name === 'cap' ? [1.4, -0.4] : name === 'chin' && motion !== 'thinking' ? [side === 'L' ? 1 : -1, 0] : undefined,
-    }], side === 'L' ? 0 : 7, [...parts.body.bits.keys(), ...standing])
+    }], side === 'L' ? 0 : 7)
   }
-  const legs = `<g>${yOnly(script.legsA)}${stand(0)}</g><g>${yOnly(script.legsB)}${stand(1)}</g>`
-  const arms = `<g>${xy(script.armL)}${free('L')}</g><g>${xy(script.armR)}${free('R')}</g>${faces}`
+  // Every edge first, then every arm and the head over them: where two meet, the skin runs on with no dark specks.
+  const [legA, legB, armL, armR] = [stand(0), stand(1), free('L'), free('R')]
+  const edges =
+    `<g>${yOnly(script.legsA)}${legA.edge}</g><g>${yOnly(script.legsB)}${legB.edge}</g>` +
+    `<g>${xy(script.body)}${paint(parts.body.ground, [GROUND], x - u, y - u, u)}<g>${xy(script.armL)}${armL.edge}</g><g>${xy(script.armR)}${armR.edge}</g></g>`
+  const legs = `${edges}<g>${yOnly(script.legsA)}${legA.art}</g><g>${yOnly(script.legsB)}${legB.art}</g>`
+  const arms = `<g>${xy(script.armL)}${armL.art}</g><g>${xy(script.armR)}${armR.art}</g>${faces}`
   // The tips over what it holds: only once the thing is in place, and never moving with it (they flew about loose).
-  const grips = `<g>${settled ? `<animate attributeName="opacity" calcMode="discrete" values="0;1" keyTimes="0;.52" ${settled}/>` : ''}<g>${xy(script.armL)}${free('L', 0.72)}</g><g>${xy(script.armR)}${free('R', 0.72)}</g></g>`
+  const grips = `<g>${settled ? `<animate attributeName="opacity" calcMode="discrete" values="0;1" keyTimes="0;.52" ${settled}/>` : ''}<g>${xy(script.armL)}${free('L', 0.72).art}</g><g>${xy(script.armR)}${free('R', 0.72).art}</g></g>`
   // While a tool comes out: a still copy until it is in place, then the moving one.
   const swap = (from: string, to: string) => `<animate attributeName="opacity" calcMode="discrete" values="${from};${to}" keyTimes="0;.55" ${settled}/>`
   const still = (art: string) => (settled ? `<g>${swap('1', '0')}${art}</g>` : '')
