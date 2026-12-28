@@ -212,11 +212,11 @@ const CRAB = [
   '..ccwcccccc..',
   '.cccccccwccc.',
   '..ggggggggg..',
-  '...bxbbbxb...',
+  '...bbbbbbb...',
   '...bebbbeb...',
-  'a..bebbbeb..r',
-  'aa.bxbbbxb.rr',
-  '.abbbbbbbbbr.',
+  '..bbebbbebb..',
+  '.bbbxbbbxbbb.',
+  'aabbbbxbbbbrr',
   '..5.6.b.7.8..',
   '.55.6...7.88.',
 ]
@@ -607,7 +607,7 @@ export function settling(frame: Frame, w: number, h: number, since: number): str
 }
 
 // ── The big one: the same octopus, larger, for the empty room under a tab's list. ──
-// c cap, d cap's shaded rim, w spot, g gills, b body, e eye, 1 patches on the body (one note's color, spread like the
+// c cap, d cap's shaded rim, w spot, g gills, b body (k its lit side, s its shaded one, so the head reads round), e eye, 1 patches on the body (one note's color, spread like the
 // cap's spots), a left arm, r right arm (each painted by a note; its other arms are the tentacles below),
 // p paper, i ink, t cover or roller, m metal, h glint, q quill, o glass (seen through).
 const BIG_BASE = [
@@ -618,13 +618,13 @@ const BIG_BASE = [
   'cccccccccwcccwwcccc',
   'dddcdddddddddddddcd',
   '..ggggggggggggggg..',
-  '...b111bbbbbbbbb...',
-  '...b11bbbbbbbbbb...',
-  '...bbbbbbbbbbbbb...',
-  '...bbbbbbbbbbb1b...',
-  '...bbbbbbbbbb11b...',
-  '...b1bbbbbbbbb1b...',
-  '....b11bbbbbbbb....',
+  '...k11bbbbbbbbbs...',
+  '...k1bbbbbbbbbbs...',
+  '...kbbbbbbbbbbbs...',
+  '..kkbbbbbbbbb11ss..',
+  '.kkbbbbbbbbbbb1bss.',
+  'kkb1bbbbbbbbbbbbsss',
+  '..bb11bbbbbbb1bbb..',
 ]
 /** Where the body sits on the pose's canvas, and the canvas size. */
 const BIG_AT = { row: 4, col: 6 }
@@ -644,20 +644,20 @@ export const POSES = {
   },
   look: {
     // Both eyes are the crab's; the lens shows the one under it larger, wherever the lens is.
-    face: { row: 12, left: 10, right: 17 },
+    face: { row: 12, left: 11, right: 18 },
     layers: [
       arm(15, 7),
       // The lens held out in front by its handle, which runs from the rim through the right claw: an arm
       // like the left one, at the same height, so it reads as held.
       {
         row: 9,
-        col: 12,
+        col: 14,
         art: ['..mmmmm', '.mhoooom', 'mhoooooom', 'mooooooom', 'mooooooom', 'mooooooom', 'mooooooom.RR', '.mooooomttRRt', '..mmmmm'],
       },
     ],
   },
   changes: {
-    face: { row: 13, left: 10, right: 16 },
+    face: { row: 13, left: 11, right: 17 },
     layers: [
       { row: 11, col: 0, piece: 'side', art: ['ttttttt', '.ppppp.', '.ppppp.', '.ppppp.', '.pppppaaa', '.pppppaaa', '.ppppp.', '.ppppp.', '.ppppp.', '.ppppp.', 'ttttttt'] },
       { row: 14, col: 22, art: ['b', 'b', 'b'] },
@@ -775,6 +775,8 @@ const FACES: Record<string, { l: Px; r: Px }> = {
   downLeft: { l: box(-1, 1), r: box(-1, 1) },
   downRight: { l: box(1, 1), r: box(1, 1) },
   closed: { l: [[0, 2], [1, 2]], r: [[0, 2], [1, 2]] },
+  // Shut while it chews: higher, so the bite at its mouth does not hide them.
+  chew: { l: [[-1, 1], [0, 1], [1, 1], [2, 1]], r: [[-1, 1], [0, 1], [1, 1], [2, 1]] },
   happy: { l: [[-1, 1], [0, 0], [1, 0], [2, 1]], r: [[-1, 1], [0, 0], [1, 0], [2, 1]] },
   squint: { l: [[0, 0], [1, 1], [0, 2]], r: [[1, 0], [0, 1], [1, 2]] },
   // Lids half down: tired, or wilting.
@@ -805,18 +807,21 @@ const STAND: { path: Pt[]; tip: string }[] = (() => {
 })()
 /** The two free arms, by what they do. Drawn for the left; the right one mirrors it. */
 const REACH = {
-  curl: [[11, 16], [6.5, 17], [3, 15.6], [2.2, 12.6], [4.6, 11.8]],
+  curl: [[9.6, 16.8], [6, 17.5], [3, 16.2], [2.2, 13], [4.6, 12]],
   // Up over the cap, to scratch it.
-  cap: [[11, 16], [5, 16.4], [2, 12.6], [2.4, 6.6], [5, 4], [8.6, 5.6]],
+  cap: [[10, 16.6], [5, 16.4], [2, 12.6], [2.4, 6.6], [5, 4], [8.6, 5.6]],
   // Out and back in under the face, to rub the chin.
-  chin: [[11, 16.6], [6.5, 18.4], [5.4, 20.4], [9, 20.8], [12.6, 19.6]],
-  // Behind what it holds before it: the end is the art's own, on the thing's edge.
-  hold: [[11, 16], [8.6, 18.2], [6.6, 18.4], [7.6, 16.4]],
-  keys: [[11, 16], [7.4, 15.8], [6, 17.2], [8, 18]],
+  chin: [[10, 16.8], [6.5, 18.4], [5.4, 20.4], [9, 20.8], [12.6, 19.6]],
+  // Holding: its tip is drawn again over the thing's edge (`grips`), so it wraps round it.
+  book: [[10, 16.6], [6.4, 17.6], [5.4, 15.6], [8.6, 15.4]],
+  lens: [[10, 16.6], [7, 18.4], [4, 18], [6.4, 15.8]],
+  can: [[10, 16.6], [7.6, 16], [6.8, 13.4], [5.2, 11.8]],
+  letter: [[10, 16.6], [8.4, 19], [6, 18], [6.8, 14.8]],
+  keys: [[10, 16], [6.6, 15.6], [5.4, 17.8], [9.4, 18.2]],
   // Low and out at the side, to pick, push and sweep.
-  low: [[11, 16], [8, 18], [5.6, 18.6], [6.2, 16.6]],
-  sweep: [[11, 16], [7.6, 16.4], [5, 18], [3.6, 20]],
-  up: [[11, 16], [6, 16.6], [3, 14], [3, 10]],
+  low: [[10, 16.6], [8, 18], [5.6, 18.6], [6.2, 16.6]],
+  sweep: [[10, 16.6], [7.6, 16.4], [5, 18], [3.6, 20]],
+  up: [[10, 16.6], [6, 16.6], [3, 14], [3, 10]],
   wilt: [[11, 16.6], [7, 17.4], [5, 19.4], [4, 22]],
 } satisfies Record<string, Pt[]>
 type ReachName = keyof typeof REACH
@@ -942,7 +947,7 @@ const SCRIPTS: Record<Motion, Script> = {
   // it glances down, blinks, jumps in surprise, reaches down and picks it, eats it in three bites with its eyes shut,
   // hops happily; the stub sinks back to a button. `HARVEST` has the times the pocket draws the mushroom to.
   harvesting: {
-    face: [['open', 0.8], ['downRight', 0.4], ['closed', 0.1], ['downRight', 0.5], ['happy', 0.2], ['happy', 0.3], ['closed', 0.2], ['happy', 0.2], ['closed', 0.2], ['happy', 0.2], ['closed', 0.2], ['happy', 0.2], ['happy', 0.7], ['open', 1.8]],
+    face: [['open', 0.8], ['downRight', 0.4], ['closed', 0.1], ['downRight', 0.5], ['happy', 0.2], ['happy', 0.5], ['happy', 0.2], ['chew', 0.2], ['happy', 0.2], ['chew', 0.2], ['happy', 0.2], ['happy', 0.7], ['open', 1.8]],
     body: [[0, 0, 1.2], [0, -1, 0.25], [0, 0, 0.55], [0, 0, 0.3], [0, 1, 0.2], [0, 0, 0.2], [0, 1, 0.2], [0, 0, 0.2], [0, 1, 0.2], [0, 0, 0.2], [0, -1, 0.3], [0, 0, 2.2]],
     armR: [[0, 0, 1.7], [1, 1, 0.3], [0, -2, 0.3], [-1, -1, 1.2], [0, 0, 2.5]],
   },
@@ -1059,7 +1064,7 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   // Now and then at rest (`scratch` seconds ago) it lifts its cap and scratches the brain under it, eyes shut happy.
   const scratching = loop !== undefined && scratch !== undefined && scratch >= 0 && scratch < SCRATCH_S && (pose === 'idle' || pose === 'think')
   const colorsOf = (p: Palette): Record<string, string> => ({
-    c: p.cap, d: shade(p.cap, -0.22), w: p.spot, g: p.gill, b: p.body,
+    c: p.cap, d: shade(p.cap, -0.22), w: p.spot, g: p.gill, b: p.body, k: shade(p.body, 0.16), s: shade(p.body, -0.14),
     e: GROUND, l: startPalette().legs[0], p: CREAM, i: '#8d94a8', t: startPalette().gill, m: '#c3c9da', h: '#ffffff', q: CREAM,
     1: p.speck, 5: p.legs[0], 6: p.legs[1], 7: p.legs[2], 8: p.legs[3], a: p.armL, r: p.armR, A: p.armL, R: p.armR,
   })
@@ -1073,7 +1078,8 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   type Part = { ground: Bits; bits: Bits }
   // Which way each free arm goes: what the pose holds, or what the motion does with it. None where the art has it whole.
   const reachOf = (side: 'L' | 'R'): ReachName | undefined => {
-    if (pose === 'used' || pose === 'inbox' || pose === 'look' || pose === 'water') return side === 'R' || pose === 'used' ? 'hold' : 'curl'
+    if (pose === 'used') return 'book'
+    if (pose === 'inbox' || pose === 'look' || pose === 'water') return side === 'L' ? 'curl' : pose === 'look' ? 'lens' : pose === 'water' ? 'can' : 'letter'
     if (pose === 'laptop') return 'keys'
     if (pose === 'changes') return undefined
     if (HOLDS_UP.includes(pose) || pose === 'audit') return side === 'L' ? 'curl' : undefined
@@ -1086,9 +1092,8 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     if (motion === 'tugging' || motion === 'ready') return side === 'R' ? 'up' : 'curl'
     return 'curl'
   }
-  const isBare = (side: 'L' | 'R') => !['hold', 'keys'].includes(reachOf(side) ?? 'hold')
   const part = (): Part => ({ ground: new Map(), bits: new Map() })
-  const parts = { body: part(), held: part(), side: part(), armL: part(), armR: part(), grip: part(), reach: part() }
+  const parts = { body: part(), held: part(), side: part(), grip: part(), reach: part() }
   const put = (to: Part, i: number, j: number, ch: string) => {
     for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) set(to.ground, i + dx, j + dy, 0)
     set(to.bits, i + 1, j + 1, code(ch))
@@ -1108,19 +1113,22 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
           else put(parts.body, i, j, below)
         }
       } else if (HOLDS_UP.includes(pose) && 'br'.includes(ch) && isReach(j, i)) put(j <= 11 ? parts.grip : parts.reach, i, j, ch)
-      // With nothing in them its free arms are tentacles alone (below); holding, their ends are the art's.
-      else if ('AR'.includes(ch)) isBare(ch === 'A' ? 'L' : 'R') || put(ch === 'A' ? parts.armL : parts.armR, i, j, ch)
+      // The ends of its free arms: tentacles draw the whole arm (below).
+      else if ('AR'.includes(ch) || (pose === 'used' && 'ar'.includes(ch))) return
       else put(parts.body, i, j, ch)
     }),
   )
   // Each part's dark edge stops at the body, so no line runs between a leg or an arm and the body.
-  const crabbed = [parts.body, parts.armL, parts.armR, parts.grip, parts.reach].flatMap(one => [...one.bits.keys()])
+  const crabbed = [parts.body, parts.grip, parts.reach].flatMap(one => [...one.bits.keys()])
   for (const key of crabbed) for (const one of [parts.held, parts.side]) one.ground.delete(key)
-  for (const key of parts.body.bits.keys()) for (const one of [parts.armL, parts.armR, parts.grip, parts.reach]) one.ground.delete(key)
+  for (const key of parts.body.bits.keys()) for (const one of [parts.grip, parts.reach]) one.ground.delete(key)
   // The claw and the arm below it are one arm: no edge between them.
   for (const key of parts.grip.bits.keys()) parts.reach.ground.delete(key)
   for (const key of parts.reach.bits.keys()) parts.grip.ground.delete(key)
-  for (const one of [parts.armL, parts.armR]) for (const key of one.bits.keys()) parts.body.ground.delete(key)
+  // The arms it stands on: no dark edge of another arm or of a thing it holds cuts them.
+  const stands = STAND.filter((one, k) => pose !== 'changes' || k > 1)
+  const standing = new Set(stands.flatMap(one => [...tentacle(one.path).keys()]))
+  for (const one of [parts.held, parts.side]) for (const key of standing) one.ground.delete(key)
   // Nor does the body's edge cut the arms it stands on, which start under it.
   for (const key of [...parts.body.ground.keys()]) if (Math.floor(key / WIDE) > BIG_AT.row + BIG_BASE.length - 2) parts.body.ground.delete(key)
   // A colour just soaked up creeps over its part from the pixel nearest the ground, each ring of the old colour
@@ -1222,7 +1230,7 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     return { l: keep(one.l, 1), r: keep(one.r, -1) }
   }
   const heavyOf = (name: FaceName): { l: Px; r: Px } => {
-    if (!droops || name === 'closed' || name.startsWith('sad')) return FACES[name]!
+    if (!droops || name === 'closed' || name === 'chew' || name.startsWith('sad')) return FACES[name]!
     if (mood?.wilting) return sadOf(name)
     if (name === 'heavy') return FACES[name]!
     if (name === 'happy' || name === 'squint' || name.startsWith('up')) return FACES.heavy!
@@ -1490,31 +1498,8 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     const scroll = loop ? `<animateTransform attributeName="transform" type="translate" values="0 0;0 ${r1(-PAGE * u)}" ${loop(4.8)}/>` : ''
     screen =
       `<defs><linearGradient id="${id}g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".45" stop-color="#fff"/></linearGradient>` +
-      `<mask id="${id}" maskUnits="userSpaceOnUse" x="${r1(x + 10 * u)}" y="${r1(y + 13 * u)}" width="${r1(11 * u)}" height="${r1(3 * u)}"><rect x="${r1(x + 10 * u)}" y="${r1(y + 13 * u)}" width="${r1(11 * u)}" height="${r1(3 * u)}" fill="url(#${id}g)"/></mask></defs>` +
+      `<mask id="${id}" maskUnits="userSpaceOnUse" x="${r1(x + 10 * u)}" y="${r1(y + 14 * u)}" width="${r1(11 * u)}" height="${r1(2 * u)}"><rect x="${r1(x + 10 * u)}" y="${r1(y + 14 * u)}" width="${r1(11 * u)}" height="${r1(2 * u)}" fill="url(#${id}g)"/></mask></defs>` +
       `<g mask="url(#${id})" fill="#a6ec6c" shape-rendering="crispEdges"><g>${scroll}${page}</g></g>`
-    // A thin index finger (half a pixel wide, the owner's choice for this one) out of the bottom of each claw, on its
-    // keyboard side, typing one finger a hand: it slides out, reaches down to tap, slides back in and is gone; one
-    // hand and then the other, slowly. Outlined dark like the body. With nothing moving, neither shows.
-    const finger = (col: number, color: string, start: number) => {
-      const left = x + col * u + u / 4
-      const piece = (rows: number) =>
-        `<rect x="${r1(left - u / 4)}" y="${r1(y + 19 * u)}" width="${r1(u)}" height="${r1(rows * u + u / 2)}" fill="${GROUND}"/>` +
-        // Up into the claw by two pixels, over it, so it always comes out of the claw and never floats under it.
-        `<rect x="${r1(left)}" y="${r1(y + 17 * u)}" width="${r1(u / 2)}" height="${r1(rows * u + 2 * u)}" fill="${color}"/>`
-      // A little nub: out a quarter pixel, half a one at the tap, back to a quarter, then gone, over a fifth of the 2.6 s.
-      const t = (k: number) => (start + k).toFixed(2)
-      const show = (from: number, to: number) => {
-        const times = ['0', t(from), t(to)].filter((one, k, all) => all.indexOf(one) === k)
-        const values = times.length === 3 ? 'hidden;visible;hidden' : 'visible;hidden'
-        return `<animate attributeName="visibility" calcMode="discrete" values="${values}" keyTimes="${times.join(';')}" ${loop!(2.6)}/>`
-      }
-      return (
-        `<g visibility="hidden">${piece(0.25)}${show(0, 0.06)}</g>` +
-        `<g visibility="hidden">${piece(0.5)}${show(0.06, 0.16)}</g>` +
-        `<g visibility="hidden">${piece(0.25)}${show(0.16, 0.22)}</g>`
-      )
-    }
-    if (loop) screen += finger(8, colors.a!, 0.08) + finger(22, colors.r!, 0.58)
   }
   // The gear: drawn in its pixels, but turned smoothly round its axle, a turn every four seconds: only the funguy
   // itself moves in whole pixels.
@@ -1622,7 +1607,8 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
   const panes: Bits = new Map()
   glass.forEach((row, j) => [...row].forEach((ch, i) => ch === 'o' && set(panes, i + 1, j + 1, 0)))
   const tint = panes.size ? paint(panes, ['#bfe6ff'], x - u, y - u, u, [0.22]) : ''
-  const body = draw(parts.body) + faces
+  const skin = draw(parts.body)
+  const body = skin + faces
   // Through a lens: the crab under it, larger, seen only through the glass. The glass moves with
   // the lens and the view with the crab, so the eye slides about inside the lens.
   let lens = ''
@@ -1686,7 +1672,7 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
       return `<animate attributeName="stroke" values="${kept.map(one => one[1]).join(';')}" keyTimes="${kept.map(one => one[0].toFixed(4)).join(';')}" dur="${r1(total / 1000)}s" fill="freeze"/>`
     }
   })()
-  const limbs = (list: { path: Pt[]; tip: string; from?: number; rub?: Pt; still?: number }[], seed: number, over?: Iterable<number>): string => {
+  const limbs = (list: { path: Pt[]; tip: string; from?: number; rub?: Pt; still?: number; only?: number }[], seed: number, over?: Iterable<number>): string => {
     const cellsAt = (step: number): Map<number, number>[] =>
       list.map((one, k) => {
         const a = (2 * Math.PI * step) / SWAY_N + (k + seed) * 1.3
@@ -1697,12 +1683,14 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
           const rub = one.rub && m === far && loop && step % 2 ? one.rub : [0, 0]
           return [px0 + 0.9 * f * Math.sin(a - m * 0.7) + rub[0]!, py0 + 0.6 * f * Math.cos(a - m * 0.7) + rub[1]!]
         })
-        return tentacle(path, isLimp ? 1.7 : 2.5, isLimp ? 1 : 1.3)
+        const cells = tentacle(path, isLimp ? 1.7 : 2.5, isLimp ? 1 : 1.3)
+        return one.only ? new Map([...cells].filter(([, f]) => f > one.only!)) : cells
       })
     const rounds = Array.from({ length: loop ? SWAY_N : 1 }, (_, k) => cellsAt(k))
     // One dark edge for the whole round, under every step of it: an edge a step made the drawing too long for the app.
     const ground: Bits = new Map()
-    for (const cells of rounds.flat())
+    // (None for a grip: it lies on the thing it holds.)
+    for (const cells of list.some(one => one.only) ? [] : rounds.flat())
       for (const key of cells.keys())
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((key % WIDE) + dx >= 0 && key + dy * WIDE >= 0 && key + dy * WIDE < 24 * WIDE) ground.set(key + dy * WIDE + dx, 0)
     for (const key of over ?? []) ground.delete(key)
@@ -1724,22 +1712,22 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
     })
     return paint(ground, [GROUND], x - u, y - u, u) + `<g transform="translate(${r1(x - u)} ${r1(y - u)}) scale(${u})" fill="none" stroke-width="1.08">${arms.join('')}</g>`
   }
-  // The arms it stands on; no arm's dark edge runs over another of them.
-  const standing = new Set(STAND.flatMap(one => [...tentacle(one.path).keys()]))
-  const stand = (odd: number) => limbs(STAND.filter((_, k) => k % 2 === odd), odd + 1, standing)
-  const free = (side: 'L' | 'R'): string => {
+  const stand = (odd: number) => limbs(stands.filter((_, k) => k % 2 === odd), odd + 1, standing)
+  const HOLDS: (ReachName | undefined)[] = ['book', 'lens', 'can', 'letter', 'keys']
+  const free = (side: 'L' | 'R', only = 0): string => {
     const name = reachOf(side)
-    if (!name) return ''
+    if (!name || (only && !HOLDS.includes(name))) return ''
     const path: Pt[] = REACH[name] as Pt[]
     const still = name === 'curl' || name === 'wilt' ? 1 : name === 'cap' || name === 'up' ? 0.35 : 0
-    return limbs([{
+    return limbs([{ only,
       path: side === 'L' ? path : other(path), tip: side === 'L' ? 'a' : 'r', still,
-      from: name === 'chin' ? 0.2 : name === 'cap' ? 0.5 : name === 'hold' || name === 'keys' ? 0.75 : 0.55,
+      from: name === 'chin' ? 0.2 : name === 'cap' ? 0.5 : HOLDS.includes(name) ? 0.6 : 0.55,
       rub: name === 'cap' ? [1.4, -0.4] : name === 'chin' && motion !== 'thinking' ? [side === 'L' ? 1 : -1, 0] : undefined,
     }], side === 'L' ? 0 : 7, [...parts.body.bits.keys(), ...standing])
   }
   const legs = `<g>${yOnly(script.legsA)}${stand(0)}</g><g>${yOnly(script.legsB)}${stand(1)}</g>`
-  const arms = `<g>${xy(script.armL)}${free('L')}${draw(parts.armL)}</g><g>${xy(script.armR)}${free('R')}${draw(parts.armR)}</g>`
+  const arms = `<g>${xy(script.armL)}${free('L')}</g><g>${xy(script.armR)}${free('R')}</g>${faces}`
+  const grips = `<g>${xy(script.armL)}${free('L', 0.72)}</g><g>${xy(script.armR)}${free('R', 0.72)}</g>`
   // While a tool comes out: a still copy until it is in place, then the moving one.
   const swap = (from: string, to: string) => `<animate attributeName="opacity" calcMode="discrete" values="${from};${to}" keyTimes="0;.55" ${settled}/>`
   const still = (art: string) => (settled ? `<g>${swap('1', '0')}${art}</g>` : '')
@@ -1769,10 +1757,10 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
     for (const [key, c] of parts.held.ground) (Math.floor(key / 4096) <= 7 ? jaw : handle).ground.set(key, c)
     // The body bobs down a pixel on the push; the handle goes up a pixel against it, so it only tilts and stays on the jaw.
     const crank = steps([[px(0, 0), 0.5], [px(1, -1), 0.5]])
-    return `<g>${inPlace ? '' : xOnly(script.walk)}${legs}${moving(draw(jaw))}<g>${xy(script.body)}${body}${gore}${arms}${lens}${sideHeld}<g>${pull}${still(reach + `<g>${fetch}${bare(parts.held)}</g>`)}${moving(`<g>${crank}${draw(tuck)}${reach}${draw(handle)}</g>`)}</g>${lid}</g>${around}</g>`
+    return `<g>${inPlace ? '' : xOnly(script.walk)}${legs}${moving(draw(jaw))}<g>${xy(script.body)}${skin}${gore}${arms}${lens}${sideHeld}<g>${pull}${still(reach + `<g>${fetch}${bare(parts.held)}</g>`)}${moving(`<g>${crank}${draw(tuck)}${reach}${draw(handle)}</g>`)}</g>${lid}</g>${around}</g>`
   }
   // The legs stay on the ground; the body, with its arms and what it holds, steps above them.
-  const tool = `${reach}<g>${fetch}${lens}</g>${held}<g>${fetch}${screen}${cog}</g>`
+  const tool = `${reach}<g>${fetch}${lens}</g>${held}<g>${fetch}${screen}${cog}</g>${grips}`
   // Writing: the scroll comes out (above); the quill is in the claw already.
   const inHand = pose === 'changes' ? `${arms}${tool}` : `${arms}<g>${pull}${tool}</g>`
   // While the cache cools it shivers now and then: a one-pixel tremble, two quick ticks every nine seconds or so; the
@@ -1786,7 +1774,7 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
   if (mood?.chill) {
     const cold = mood.chill === 'cold' ? 1 : 1 - Math.min(1, (mood.chillLeft ?? 0) / (15 * 60_000))
     const h = u / 2
-    const span = (BIG_SIZE.cols + 6) * 2
+    const span = (BIG_SIZE.cols + 4) * 2
     const bits: Bits = new Map()
     for (let col = 0; col < span; col++) {
       const edge = Math.min(1, Math.min(col + 1, span - col) / 10)
@@ -1794,9 +1782,9 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
       const tall = Math.max(1, Math.round((0.5 + 2.6 * cold + noise(col * 2.9 + 1) * (0.4 + cold)) * edge))
       for (let r = 0; r < tall; r++) set(bits, col + 1, 8 - r, r === tall - 1 ? 0 : 1)
     }
-    floorSnow = paint(bits, mood.chill === 'cold' ? ['#e3f4ff', '#b9dcf0'] : ['#ffffff', '#dfeaf6'], x - 3 * u - h, y + BIG_SIZE.rows * u - 9 * h, h)
+    floorSnow = paint(bits, mood.chill === 'cold' ? ['#e3f4ff', '#b9dcf0'] : ['#ffffff', '#dfeaf6'], x - 2 * u - h, y + BIG_SIZE.rows * u - 9 * h, h)
   }
-  return `${behindCrab}${floorSnow}<g>${shiver}<g>${inPlace ? '' : xOnly(script.walk)}${legs}<g>${xy(script.body)}${body}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g></g>${weather}`
+  return `${behindCrab}${floorSnow}<g>${shiver}<g>${inPlace ? '' : xOnly(script.walk)}${legs}<g>${xy(script.body)}${skin}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g></g>${weather}`
 }
 let lensCount = 0
 /** How long the overgrowth after a watering goes on spreading, in seconds; then it holds. */
@@ -1968,7 +1956,7 @@ export function eyesAt(pose: Pose): { col: number; row: number } {
  */
 export function bigCrabLooks(x: number, y: number, u: number, pose: Pose, landed: string[], looks: readonly FaceName[], loop?: Clock): string {
   const p = soaked(landed)
-  const colors: Record<string, string> = { c: p.cap, d: shade(p.cap, -0.22), w: p.spot, g: p.gill, b: p.body, 1: p.speck, a: p.armL, r: p.armR, A: p.armL, R: p.armR }
+  const colors: Record<string, string> = { c: p.cap, d: shade(p.cap, -0.22), w: p.spot, g: p.gill, b: p.body, k: shade(p.body, 0.16), s: shade(p.body, -0.14), 1: p.speck, a: p.armL, r: p.armR, A: p.armL, R: p.armR }
   const keys = Object.keys(colors)
   const palette = [GROUND, ...keys.map(k => colors[k]!)]
   const { solid, face } = poseArt(pose)
