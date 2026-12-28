@@ -238,21 +238,21 @@ test('the colony reads links and areas, and draws', () => {
   expect(draw(graph, { ...scene, isRunning: false })).toContain('Last edited')
   // The tooltip layer keeps only text with a tooltip, invisible, and stays the same while the clock moves.
   const long = { ...scene, width: 300, ask: 'a request far too long to fit on one line of the card, so it is cut short' }
-  // Before any note is used, the crab waits in the middle in Claude orange; after, in its note's colors.
-  const orangeCap = `stroke="${shade('#d97757', 0.28)}"`
-  expect(draw(graph, { ...scene, used: [] })).toContain(orangeCap)
-  expect(soaked([]).cap).toBe(shade('#d97757', 0.28))
-  // Each landing paints the next place, spread over the crab: one leg at a time, never all four;
+  // Before any note is used, it waits in the middle in its own colours; after, in its note's colors.
+  const ownCap = `stroke="${startPalette().cap}"`
+  expect(draw(graph, { ...scene, used: [] })).toContain(ownCap)
+  expect(soaked([]).cap).toBe('#f070a8')
+  // Each landing paints the next place, spread over the crab: one arm at a time, never all of them;
   // past the last place, the newest paints over the oldest.
   const some = soaked(['#111111', '#222222', '#333333', '#444444'])
-  expect(some.legs).toEqual(['#111111', '#444444', '#d97757', '#d97757'])
+  expect(some.legs).toEqual(['#111111', '#444444', startPalette().legs[2], startPalette().legs[3]])
   expect(some.speck).toBe('#222222')
   expect(some.spot).toBe(shade('#333333', 0.2))
-  expect(some.body).toBe('#d97757')
+  expect(some.body).toBe('#8f5fdc')
   expect(soaked([...Array.from({ length: PLACES }, () => '#111111'), '#999999']).legs[0]).toBe('#999999')
-  // Landing on a note paints its first leg in that note's color; the cap stays orange until later landings.
+  // Landing on a note paints its first arm's tip in that note's color; the cap stays its own until later landings.
   const landed = draw(graph, { ...scene, steps: [{ to: 'n/b.md', at: -9000 }] })
-  expect(landed).toContain(orangeCap)
+  expect(landed).toContain(ownCap)
   expect(landed).toContain(`stroke="${areasOf(graph)[0]!.color}"`)
   // While Claude works the crab stays put and bobs; a walk planned for after the turn is one path,
   // with a crab in each note's colors taking over as it sets off.
@@ -552,7 +552,8 @@ test('the terminal map is half-block cells with the sponge, the notes and the mi
   // Every row is exactly as wide as asked.
   for (const row of rows) expect(row.map(run => [...run.text].length).reduce((a, b) => a + b, 0)).toBe(40)
   const all = rows.flat()
-  // The sponge's coral, and the crab waiting in the middle in Claude orange.
+  // The sponge's coral, and your Myco-Brawn waiting in the middle in its own purple.
+  expect(all.some(run => run.color === '#8f5fdc' || run.backgroundColor === '#8f5fdc')).toBe(true)
   expect(all.some(run => run.color === '#d97757' || run.backgroundColor === '#d97757')).toBe(true)
   // Once it has walked to b, its first leg takes b's area color.
   const walked = cells(graph, { ...scene, steps: [{ to: 'n/b.md', at: -9000 }] }).flat()

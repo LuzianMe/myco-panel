@@ -12,7 +12,7 @@ repositories.
 ([tools/screens](tools/screens)).*
 
 - **A living map of your notes**, with your Myco-Brawn's mini self walking to each note Claude uses.
-- **Your Myco-Brawn**, a mushroom-capped crab that shows the work visually instead of as text: it acts out what Claude
+- **Your Myco-Brawn**, a mushroom-capped octopus that shows the work visually instead of as text: it acts out what Claude
   is doing and how the session stands.
 - **Upkeep at a glance**: what needs attention in your notes, what this session used, and the latest commits.
 
@@ -62,7 +62,7 @@ notes in order; each one paints a part of it in that note's colour, while its bo
 read.
 
 ## Your Myco-Brawn
-Your Myco-Brawn is the crab in the pocket. It is called *Brawn* because it is the muscle you can see: it shows the work
+Your Myco-Brawn is the octopus in the pocket. It is called *Brawn* because it is the muscle you can see: it shows the work
 itself, visually and as it happens, instead of leaving it abstract or buried in text. When Claude reads, it reads; when
 Claude runs a command, it gets its tools out; when you are needed, it tells you. The one on the map is its mini self,
 showing where it is in your notes, as on a minimap. Name it on the Tools tab or with `/myco-panel name`, and Claude's working
@@ -73,7 +73,7 @@ line uses it: "Clawdyn is reading AGENTS.md…", then "She's searching notes…"
 ### At work
 While Claude works, your Myco-Brawn does the same: it thinks, reads a book, searches with a magnifying glass, writes
 with a quill, and during commands takes out a watering can, a laptop or a gear from under its cap. Behind it the map
-glides past, and the colours its mini self picks up seep into its legs, arms and cap. When the turn ends it waves:
+glides past, and the colours its mini self picks up seep into its arms, skin and cap. When the turn ends it waves:
 your turn.
 
 ### Moods: the session at a glance

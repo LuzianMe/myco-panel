@@ -6,8 +6,8 @@ import { CORAL, DEEP, LIGHT, noise, shade, soaked, type Palette } from './pixel'
 /** A run of characters drawn alike. */
 export type Run = { text: string; color?: string; backgroundColor?: string }
 
-// The mini crab, 7 by 6 pixels: c cap, w spot, g gills, b body, x speckle, e eye, 5 and 7 legs, a and r arms.
-const MINI = ['..ccc..', '.cwccw.', '.ggggg.', 'aebbber', '.bxbxb.', '..5.7..']
+// The mini octopus, 7 by 6 pixels: c cap, w spot, g gills, b body, x speckle, e eye, a, 6, 7 and r the tips of its arms.
+const MINI = ['..ccc..', '.cwccw.', '.ggggg.', '.ebxbe.', 'abbbbbr', '.6.b.7.']
 const EYE = '#141722'
 
 export type CellScene = {

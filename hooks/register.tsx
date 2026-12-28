@@ -1598,7 +1598,7 @@ export const register: Register = (on, options) => {
         : view === 'changes'
           ? 'changes'
           : view
-      // A scratch under the cap is done in the plain pose, its right claw free.
+      // A scratch under the cap is done in the plain pose, its right arm free.
       const scratch = scratchAt(await read($, scratchAtom), now, isRunning)
       const Client = e.surface === 'desktop' ? $.ui.resolve(e).Client : undefined
       // Tools: your Myco-Brawn in its pocket, as on the map, as big as the room left takes; a press on the pocket's

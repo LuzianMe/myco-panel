@@ -38,9 +38,9 @@ export const set = (bits: Bits, i: number, j: number, code: number): void => {
   if (i >= 0 && j >= 0 && i < WIDE) bits.set(j * WIDE + i, code)
 }
 
-/** One path per color: each run of pixels in a row is one short stroke. */
-export function paint(bits: Bits, colors: readonly string[], x = 0, y = 0, u = PX, opacity: readonly number[] = []): string {
-  const paths: { d: string; i: number; j: number }[] = colors.map(() => ({ d: '', i: 0, j: 0 }))
+/** One path's shape per color: each run of pixels in a row is one short stroke. */
+function strokes(bits: Bits, count: number): string[] {
+  const paths = Array.from({ length: count }, () => ({ d: '', i: 0, j: 0 }))
   const keys = [...bits.keys()].sort((a, b) => a - b)
   for (let k = 0; k < keys.length; ) {
     const key = keys[k]!
@@ -55,9 +55,15 @@ export function paint(bits: Bits, colors: readonly string[], x = 0, y = 0, u = P
     path.j = j
     k += len
   }
+  return paths.map(path => path.d)
+}
+
+/** The pixels, drawn: a path to a color. */
+export function paint(bits: Bits, colors: readonly string[], x = 0, y = 0, u = PX, opacity: readonly number[] = []): string {
+  const paths = strokes(bits, colors.length)
   const body = paths
-    .map((path, code) =>
-      path.d ? `<path d="${path.d}" stroke="${colors[code]}"${opacity[code] === undefined ? '' : ` opacity="${opacity[code]}"`}/>` : '',
+    .map((d, code) =>
+      d ? `<path d="${d}" stroke="${colors[code]}"${opacity[code] === undefined ? '' : ` opacity="${opacity[code]}"`}/>` : '',
     )
     .join('')
   return body ? `<g transform="translate(${r1(x)} ${r1(y)}) scale(${u})" fill="none" stroke-width="1.08">${body}</g>` : ''
@@ -199,20 +205,20 @@ export function mushroom(x: number, y: number, u: number, kind: Shroom, cap: str
   return `<g transform="translate(${r1(x)} ${r1(y)}) rotate(${turn})">${paint(all, colors, -(half + 1) * u, -(art.length + 1) * u, u)}</g>`
 }
 
-// A little Claude crab wearing a spotted mushroom cap: c cap, w spot, g gills, b body, x speckle, e eye,
-// 5-8 the legs, a and r the arms.
+// A little octopus wearing a spotted mushroom cap: c cap, w spot, g gills, b body, x speckle, e eye,
+// a and r the arms at its sides, 5-8 the ones it stands on.
 const CRAB = [
   '....ccccc....',
   '..ccwcccccc..',
   '.cccccccwccc.',
-  '.cwccccccccc.',
   '..ggggggggg..',
-  '..bbxbbbxbb..',
-  'aabebbbbbebrr',
-  'aabebbbbbebrr',
-  '..bxbbbbbxb..',
-  '...5.6.7.8...',
-  '...5.6.7.8...',
+  '...bxbbbxb...',
+  '...bebbbeb...',
+  'a..bebbbeb..r',
+  'aa.bxbbbxb.rr',
+  '.abbbbbbbbbr.',
+  '..5.6.b.7.8..',
+  '.55.6...7.88.',
 ]
 
 /** The crab's colors, place by place: each leg, each arm, the body's speckles or patches, the cap's parts. */
@@ -227,11 +233,14 @@ export type Palette = {
   armR: string
 }
 
-/** Claude orange all over, as the crab starts. */
-export const CLAUDE = '#d97757'
-export const startPalette = (body: string = CLAUDE): Palette => {
-  const leg = body
-  return { cap: shade(body, 0.28), spot: CREAM, gill: shade(body, -0.35), body, speck: body, legs: [leg, leg, leg, leg], armL: body, armR: body }
+/** The octopus's own colours, before any note: a purple body, a pink cap, three arm tips in the ring's colours. */
+export const PURPLE = '#8f5fdc'
+const CAP = '#f070a8'
+const TIPS = { green: '#6fe0a0', gold: '#e6b45a', blue: '#78b4f4' }
+export const startPalette = (body: string = PURPLE): Palette => {
+  const tip = shade(body, -0.25)
+  if (body !== PURPLE) return { cap: shade(body, 0.28), spot: CREAM, gill: shade(body, -0.35), body, speck: body, legs: [tip, tip, tip, tip], armL: tip, armR: tip }
+  return { cap: CAP, spot: CREAM, gill: '#7a2a5c', body, speck: body, legs: [tip, TIPS.gold, tip, TIPS.blue], armL: TIPS.green, armR: tip }
 }
 
 /** `a` moved `by` of the way toward `b`. */
@@ -255,11 +264,11 @@ const SOAKS: ((p: Palette, color: string) => void)[] = [
   (p, c) => (p.speck = c),
   (p, c) => (p.spot = shade(c, 0.2)),
   (p, c) => (p.legs[1] = c),
-  (p, c) => (p.armL = mix(p.body, c, 0.6)),
+  (p, c) => (p.armL = c),
   (p, c) => (p.legs[2] = c),
   (p, c) => (p.gill = shade(c, -0.25)),
   (p, c) => (p.legs[3] = c),
-  (p, c) => (p.armR = mix(p.body, c, 0.6)),
+  (p, c) => (p.armR = c),
   (p, c) => (p.cap = shade(c, 0.05)),
 ]
 export const PLACES = SOAKS.length
@@ -597,9 +606,9 @@ export function settling(frame: Frame, w: number, h: number, since: number): str
     .join('')
 }
 
-// ── The big crab: the same fungi crab, larger, for the empty room under a tab's list. ──
-// c cap, d cap's shaded rim, w spot, g gills, b body, e eye, l leg,
-// (a long arm is body with an r splotch; a short nub is all a or r), 1 patches on the body (one note's color, spread like the cap's spots), 5-8 a splotch on each leg, a left arm, r right arm (each painted by a note),
+// ── The big one: the same octopus, larger, for the empty room under a tab's list. ──
+// c cap, d cap's shaded rim, w spot, g gills, b body, e eye, 1 patches on the body (one note's color, spread like the
+// cap's spots), a left arm, r right arm (each painted by a note; its other arms are the tentacles below),
 // p paper, i ink, t cover or roller, m metal, h glint, q quill, o glass (seen through).
 const BIG_BASE = [
   '.....ccccccwwc.....',
@@ -615,10 +624,7 @@ const BIG_BASE = [
   '...bbbbbbbbbbb1b...',
   '...bbbbbbbbbb11b...',
   '...b1bbbbbbbbb1b...',
-  '...b11bbbbbbbbbb...',
-  '...bbbbbbbbbbbbb...',
-  '....l.l.....l.l....',
-  '....5.6.....7.8....',
+  '....b11bbbbbbbb....',
 ]
 /** Where the body sits on the pose's canvas, and the canvas size. */
 const BIG_AT = { row: 4, col: 6 }
@@ -780,6 +786,72 @@ const FACES: Record<string, { l: Px; r: Px }> = {
   annoyed: { l: [[0, 0], [0, 1], [1, 1], [0, 2], [1, 2]], r: [[1, 0], [0, 1], [1, 1], [0, 2], [1, 2]] },
 }
 export type FaceName = keyof typeof FACES
+/** A glint in the top corner of a wide-open eye. */
+const glint = (bits: Bits, eye: Px, left: number, row: number): void => {
+  if (eye.length === 6) set(bits, left + eye[0]![0] + 1, row + eye[0]![1] + 1, 1)
+}
+
+type Pt = [number, number]
+const other = (path: Pt[]): Pt[] => path.map(([x, y]) => [31 - x, y])
+/** The arms it stands on, left ones first (the right ones mirror them), each with the letter of its tip's colour. */
+const STAND: { path: Pt[]; tip: string }[] = (() => {
+  const left: { path: Pt[]; tip: string }[] = [
+    { path: [[12, 15.5], [8, 18], [4.6, 19.8], [2, 19], [2.6, 17]], tip: '5' },
+    { path: [[13, 16.5], [10.4, 19.6], [8, 22], [4.8, 22]], tip: '6' },
+    { path: [[14.4, 16.5], [14, 20], [13, 22.3], [10.8, 22.3]], tip: 'l' },
+  ]
+  const tips: Record<string, string> = { 5: '8', 6: '7', l: 'l' }
+  return [...left, ...left.map(one => ({ path: other(one.path), tip: tips[one.tip]! }))]
+})()
+/** The two free arms, by what they do. Drawn for the left; the right one mirrors it. */
+const REACH = {
+  curl: [[11, 16], [6.5, 17], [3, 15.6], [2.2, 12.6], [4.6, 11.8]],
+  // Up over the cap, to scratch it.
+  cap: [[11, 16], [5, 16.4], [2, 12.6], [2.4, 6.6], [5, 4], [8.6, 5.6]],
+  // Out and back in under the face, to rub the chin.
+  chin: [[11, 16.6], [6.5, 18.4], [5.4, 20.4], [9, 20.8], [12.6, 19.6]],
+  // Behind what it holds before it: the end is the art's own, on the thing's edge.
+  hold: [[11, 16], [8.6, 18.2], [6.6, 18.4], [7.6, 16.4]],
+  keys: [[11, 16], [7.4, 15.8], [6, 17.2], [8, 18]],
+  // Low and out at the side, to pick, push and sweep.
+  low: [[11, 16], [8, 18], [5.6, 18.6], [6.2, 16.6]],
+  sweep: [[11, 16], [7.6, 16.4], [5, 18], [3.6, 20]],
+  up: [[11, 16], [6, 16.6], [3, 14], [3, 10]],
+  wilt: [[11, 16.6], [7, 17.4], [5, 19.4], [4, 22]],
+} satisfies Record<string, Pt[]>
+type ReachName = keyof typeof REACH
+
+/** One round of the arms' sway, in seconds, and its steps. */
+const SWAY_S = 2.4
+const SWAY_N = 6
+
+/** Arms already worked out: the same few come back at every drawing. */
+const tentacles = new Map<string, Map<number, number>>()
+/** The pixels of an arm along `path`, thick at the root and thin at its tip: each one's place along it, 0 to 1. */
+function tentacle(path: Pt[], wide = 2.5, thin = 1.3): Map<number, number> {
+  const name = `${path.map(p => p.map(v => v.toFixed(2)).join()).join(' ')} ${wide}`
+  const known = tentacles.get(name)
+  if (known) return known
+  const all = [path[0]!, ...path, path[path.length - 1]!]
+  const out = new Map<number, number>()
+  const parts = path.length - 1
+  for (let k = 0; k < parts; k++) {
+    const [a, b, c, d] = [all[k]!, all[k + 1]!, all[k + 2]!, all[k + 3]!]
+    for (let s = 0; s <= 14; s++) {
+      const t = s / 14
+      const on = (i: 0 | 1) => 0.5 * (2 * b[i] + (c[i] - a[i]) * t + (2 * a[i] - 5 * b[i] + 4 * c[i] - d[i]) * t * t + (3 * b[i] - a[i] - 3 * c[i] + d[i]) * t ** 3)
+      const [x, y] = [on(0), on(1)]
+      const f = (k + t) / parts
+      const r = Math.max(0.71, (wide + (thin - wide) * f) / 2)
+      for (let j = Math.floor(y - r); j <= y + r; j++)
+        for (let i = Math.floor(x - r); i <= x + r; i++)
+          if (i >= -1 && j >= -1 && j < 23 && Math.hypot(i + 0.5 - x, j + 0.5 - y) <= r) out.set((j + 1) * WIDE + i + 1, f)
+    }
+  }
+  if (tentacles.size > 400) tentacles.clear()
+  tentacles.set(name, out)
+  return out
+}
 
 /** How the big crab moves: calm at rest, and while Claude works a pattern for what it is doing. */
 export type Motion = 'calm' | 'thinking' | 'reading' | 'searching' | 'editing' | 'shell' | 'water' | 'typing' | 'gear' | 'ready' | 'strolling' | 'harvesting' | 'refusing' | 'cleaning' | 'brushing' | 'flicking' | 'blowing' | 'tugging' | 'stomping' | 'tired' | 'wilting'
@@ -999,13 +1071,28 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
   const code = (ch: string) => keys.indexOf(ch) + 1
   const { solid, glass, under, side, face } = poseArt(pose)
   type Part = { ground: Bits; bits: Bits }
+  // Which way each free arm goes: what the pose holds, or what the motion does with it. None where the art has it whole.
+  const reachOf = (side: 'L' | 'R'): ReachName | undefined => {
+    if (pose === 'used' || pose === 'inbox' || pose === 'look' || pose === 'water') return side === 'R' || pose === 'used' ? 'hold' : 'curl'
+    if (pose === 'laptop') return 'keys'
+    if (pose === 'changes') return undefined
+    if (HOLDS_UP.includes(pose) || pose === 'audit') return side === 'L' ? 'curl' : undefined
+    if (scratching) return side === 'L' ? 'curl' : undefined
+    if (pose === 'think') return side === 'L' ? 'cap' : 'chin'
+    if (motion === 'wilting') return 'wilt'
+    if (motion === 'cleaning') return side === 'L' ? 'sweep' : 'curl'
+    if (motion === 'brushing') return side === 'L' ? 'up' : 'curl'
+    if (motion === 'harvesting' || motion === 'refusing' || motion === 'flicking') return side === 'R' ? 'low' : 'curl'
+    if (motion === 'tugging' || motion === 'ready') return side === 'R' ? 'up' : 'curl'
+    return 'curl'
+  }
+  const isBare = (side: 'L' | 'R') => !['hold', 'keys'].includes(reachOf(side) ?? 'hold')
   const part = (): Part => ({ ground: new Map(), bits: new Map() })
-  const parts = { body: part(), held: part(), side: part(), armL: part(), armR: part(), legsA: part(), legsB: part(), grip: part(), reach: part() }
+  const parts = { body: part(), held: part(), side: part(), armL: part(), armR: part(), grip: part(), reach: part() }
   const put = (to: Part, i: number, j: number, ch: string) => {
     for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) set(to.ground, i + dx, j + dy, 0)
     set(to.bits, i + 1, j + 1, code(ch))
   }
-  const legRow = BIG_AT.row + 15
   solid.forEach((row, j) =>
     [...row].forEach((ch, i) => {
       if (ch === '.') return
@@ -1021,41 +1108,21 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
           else put(parts.body, i, j, below)
         }
       } else if (HOLDS_UP.includes(pose) && 'br'.includes(ch) && isReach(j, i)) put(j <= 11 ? parts.grip : parts.reach, i, j, ch)
-      else if (ch === 'A') put(parts.armL, i, j, ch)
-      else if (ch === 'R') put(parts.armR, i, j, ch)
-      else if (j >= legRow && 'l5678'.includes(ch)) {
-        // Legs 1 and 3 step together, then 2 and 4. Thin and in from the body's sides, as Claude's are.
-        const leg = [4, 6, 12, 14].findIndex(at => i - BIG_AT.col <= at)
-        put(leg % 2 ? parts.legsB : parts.legsA, i, j, ch)
-      } else put(parts.body, i, j, ch)
+      // With nothing in them its free arms are tentacles alone (below); holding, their ends are the art's.
+      else if ('AR'.includes(ch)) isBare(ch === 'A' ? 'L' : 'R') || put(ch === 'A' ? parts.armL : parts.armR, i, j, ch)
+      else put(parts.body, i, j, ch)
     }),
   )
-  for (const one of [parts.legsA, parts.legsB]) {
-    for (const key of [...one.bits.keys()]) {
-      const [i, j] = [key % 4096, Math.floor(key / 4096)]
-      if (j !== legRow + 1) continue
-      for (const up of [1, 2]) one.bits.set(key - up * 4096, one.bits.get(key)!)
-      for (const up of [1, 2]) for (const dx of [-1, 0, 1]) one.ground.set((j - up) * 4096 + i + dx, 0)
-    }
-  }
-  // Wilting, its arms are thin twigs: only their lower row is kept (the rest is drawn with the waist, below).
-  if (mood?.wilting && pose === 'idle' && motion === 'wilting') {
-    for (const arm of [parts.armL, parts.armR]) {
-      if (!arm.bits.size) continue
-      const low = Math.max(...[...arm.bits.keys()].map(key => Math.floor(key / 4096)))
-      arm.bits = new Map([...arm.bits].filter(([key]) => Math.floor(key / 4096) === low))
-      arm.ground = new Map()
-      for (const key of arm.bits.keys()) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) arm.ground.set(key + dy * 4096 + dx, 0)
-    }
-  }
   // Each part's dark edge stops at the body, so no line runs between a leg or an arm and the body.
-  const crabbed = [parts.body, parts.legsA, parts.legsB, parts.armL, parts.armR, parts.grip, parts.reach].flatMap(one => [...one.bits.keys()])
+  const crabbed = [parts.body, parts.armL, parts.armR, parts.grip, parts.reach].flatMap(one => [...one.bits.keys()])
   for (const key of crabbed) for (const one of [parts.held, parts.side]) one.ground.delete(key)
   for (const key of parts.body.bits.keys()) for (const one of [parts.armL, parts.armR, parts.grip, parts.reach]) one.ground.delete(key)
   // The claw and the arm below it are one arm: no edge between them.
   for (const key of parts.grip.bits.keys()) parts.reach.ground.delete(key)
   for (const key of parts.reach.bits.keys()) parts.grip.ground.delete(key)
-  for (const one of [parts.legsA, parts.legsB, parts.armL, parts.armR]) for (const key of one.bits.keys()) parts.body.ground.delete(key)
+  for (const one of [parts.armL, parts.armR]) for (const key of one.bits.keys()) parts.body.ground.delete(key)
+  // Nor does the body's edge cut the arms it stands on, which start under it.
+  for (const key of [...parts.body.ground.keys()]) if (Math.floor(key / WIDE) > BIG_AT.row + BIG_BASE.length - 2) parts.body.ground.delete(key)
   // A colour just soaked up creeps over its part from the pixel nearest the ground, each ring of the old colour
   // fading out over the new one so it seeps into the skin, then a soft glow swells and fades: you see a leg or the cap catch.
   const infect = (() => {
@@ -1168,7 +1235,8 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     const shape = heavyOf(name)
     for (const [c, r] of shape.l) set(bits, face.left + c + 1, face.row + r + 1, 0)
     for (const [c, r] of shape.r) set(bits, face.right + c + 1, face.row + r + 1, 0)
-    return paint(bits, [GROUND], x - u, y - u, u)
+    if (!droops) for (const [px0, left] of [[shape.l, face.left], [shape.r, face.right]] as const) glint(bits, px0, left, face.row)
+    return paint(bits, [GROUND, '#ffffff'], x - u, y - u, u)
   }
   const faces = (() => {
     // Looking at something: the eyes stay on it.
@@ -1526,8 +1594,8 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       // The free right arm stretches up from its nub along the body's side, in under the lid, and scratches: the claw
       // goes back and forth a pixel while the eyes are shut happy; then it comes down and the lid shuts.
       const reachUp = part()
-      for (let row = 8; row <= 14; row++) for (const col of [22, 23]) put(reachUp, col, row, 'r')
-      for (const key of [...parts.body.bits.keys(), ...parts.armR.bits.keys()]) reachUp.ground.delete(key)
+for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], [21.6, 8]])) put(reachUp, (key % WIDE) - 1, Math.floor(key / WIDE) - 1, f > 0.45 ? 'r' : 'b')
+      for (const key of parts.body.bits.keys()) reachUp.ground.delete(key)
       const rub = `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;${px(-1, 0)};0 0;${px(-1, 0)};0 0;${px(-1, 0)};0 0;${px(-1, 0)};0 0" keyTimes="0;.18;.26;.34;.42;.5;.58;.66;.74" ${once}/>`
       scratchArm = `<g opacity="0"><animate attributeName="opacity" calcMode="discrete" values="0;1;0" keyTimes="0;.08;.78" ${once}/>${rub}${draw(reachUp)}</g>`
     }
@@ -1589,55 +1657,6 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
     }
     lid += paint(bits, mood.chill === 'cold' ? ['#e3f4ff', '#a9d6ee'] : ['#ffffff', '#ffffff'], x - u, y - u, u)
   }
-  // Wilting: legs half as thick, and mycelium on it (pale threads rooting from the feet, creeping up the arms),
-  // spores clinging under the cap, ready to go.
-  let thinLegs = (_: Part) => ''
-  if (mood?.wilting && pose === 'idle' && motion === 'wilting') {
-    const MYC = '#efe6d2'
-    const h = u / 2
-    const mid = BIG_AT.col + 9.5
-    thinLegs = (one: Part) =>
-      [...one.bits.keys()]
-        .map(key => {
-          const [i, j] = [key % 4096, Math.floor(key / 4096)]
-          const outer = i - 1 < mid ? 0 : h
-          return `<rect x="${r1(x - u + i * u + outer)}" y="${r1(y - u + j * u)}" width="${r1(h)}" height="${r1(u)}" fill="${GROUND}"/>`
-        })
-        .join('') +
-      // Roots: a few half-pixel threads out along the floor from each foot.
-      [...one.bits.keys()]
-        .filter(key => !one.bits.has(key + 4096))
-        .map((key, k) => {
-          const [i, j] = [key % 4096, Math.floor(key / 4096)]
-          const fx = x - u + i * u + h / 2
-          const fy = y - u + (j + 1) * u - h
-          const side = (i - 1 < mid ? -1 : 1) * (k % 2 ? 1 : -1)
-          return `<path d="M${r1(fx)} ${r1(fy)}h${r1(side * h * 3)}v${r1(h)}h${r1(side * h * 2)}" stroke="${MYC}" stroke-width="${r1(h / 1.5)}" fill="none" opacity=".85" shape-rendering="crispEdges"/>`
-        })
-        .join('')
-    // The waist pulls in, half a pixel at most, in a curve; where an arm joins, only above it.
-    const px0 = (i: number) => x - u + i * u
-    const py0 = (j: number) => y - u + j * u
-    const armAt = new Set([...parts.armL.bits.keys(), ...parts.armR.bits.keys()])
-    let waist = ''
-    ;[[10, h / 2], [11, h], [12, h], [13, h], [14, h / 2]].forEach(([k, depth]) => {
-      const r = BIG_AT.row + k! + 1
-      const cols = [...parts.body.bits.keys()].filter(key => Math.floor(key / 4096) === r).map(key => key % 4096)
-      if (cols.length < 4) return
-      for (const [c, side] of [[Math.min(...cols), -1], [Math.max(...cols), 1]] as const) {
-        const joined = armAt.has(r * 4096 + c + side)
-        const left = side < 0 ? px0(c) : px0(c) + u - depth!
-        waist += `<rect x="${r1(left)}" y="${r1(py0(r))}" width="${r1(depth!)}" height="${r1(joined ? h : u)}" fill="${GROUND}"/>`
-      }
-    })
-    // The arms: half as thick, pale hairs of mycelium along their tops.
-    for (const key of armAt) {
-      const [i, j] = [key % 4096, Math.floor(key / 4096)]
-      waist += `<rect x="${r1(px0(i))}" y="${r1(py0(j))}" width="${r1(u)}" height="${r1(h)}" fill="${GROUND}"/>`
-      waist += `<rect x="${r1(px0(i) + (i % 2) * h + h / 4)}" y="${r1(py0(j) + h / 4)}" width="${r1(h / 2)}" height="${r1(h * 0.75)}" fill="${MYC}" opacity=".9"/>`
-    }
-    lid += `<g shape-rendering="crispEdges">${waist}</g>`
-  }
   if (mood?.wilting) {
     // Spores clinging along the gills, ready to go: at rest and at work alike.
     const h = u / 2
@@ -1649,8 +1668,78 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       })
     lid += `<g shape-rendering="crispEdges">${clinging}</g>`
   }
-  const legs = `<g>${yOnly(script.legsA)}${draw(parts.legsA)}${thinLegs(parts.legsA)}</g><g>${yOnly(script.legsB)}${draw(parts.legsB)}${thinLegs(parts.legsB)}</g>`
-  const arms = `<g>${xy(script.armL)}${draw(parts.armL)}</g><g>${xy(script.armR)}${draw(parts.armR)}</g>`
+  // The tentacles, each step of their sway a drawing of its own, shown in turn. A tip whose colour a note has just
+  // changed fades to the new one.
+  const isLimp = motion === 'wilting'
+  const tones = (() => {
+    const looks = glow && loop ? glow.history.map(one => colorsOf(soaked(one.landed))) : []
+    return (ch: string): string => {
+      const changes = looks.flatMap((look, k) => (k && look[ch] !== looks[k - 1]![ch] ? [{ old: looks[k - 1]![ch]!, to: look[ch]!, at: glow!.history[k]!.t }] : []))
+      const last = changes[changes.length - 1]
+      if (!last) return ''
+      const total = glow!.total
+      const at = (ms: number) => Math.min(1, Math.max(0, ms / total))
+      const keys: [number, string][] = [[0, changes[0]!.old]]
+      for (const one of changes) keys.push([at(one.at), one.old], [at(one.at + 2600), one.to])
+      keys.push([1, last.to])
+      const kept = keys.filter((one, k) => k === 0 || k === keys.length - 1 || (one[0] > keys[k - 1]![0] && one[0] < 1))
+      return `<animate attributeName="stroke" values="${kept.map(one => one[1]).join(';')}" keyTimes="${kept.map(one => one[0].toFixed(4)).join(';')}" dur="${r1(total / 1000)}s" fill="freeze"/>`
+    }
+  })()
+  const limbs = (list: { path: Pt[]; tip: string; from?: number; rub?: Pt; still?: number }[], seed: number, over?: Iterable<number>): string => {
+    const cellsAt = (step: number): Map<number, number>[] =>
+      list.map((one, k) => {
+        const a = (2 * Math.PI * step) / SWAY_N + (k + seed) * 1.3
+        const far = one.path.length - 1
+        const much = loop ? (one.still ?? 1) * (isLimp ? 0.4 : 1) : 0
+        const path = one.path.map(([px0, py0], m): Pt => {
+          const f = (m / far) * much
+          const rub = one.rub && m === far && loop && step % 2 ? one.rub : [0, 0]
+          return [px0 + 0.9 * f * Math.sin(a - m * 0.7) + rub[0]!, py0 + 0.6 * f * Math.cos(a - m * 0.7) + rub[1]!]
+        })
+        return tentacle(path, isLimp ? 1.7 : 2.5, isLimp ? 1 : 1.3)
+      })
+    const rounds = Array.from({ length: loop ? SWAY_N : 1 }, (_, k) => cellsAt(k))
+    // One dark edge for the whole round, under every step of it: an edge a step made the drawing too long for the app.
+    const ground: Bits = new Map()
+    for (const cells of rounds.flat())
+      for (const key of cells.keys())
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((key % WIDE) + dx >= 0 && key + dy * WIDE >= 0 && key + dy * WIDE < 24 * WIDE) ground.set(key + dy * WIDE + dx, 0)
+    for (const key of over ?? []) ground.delete(key)
+    // What never moves once, and over it a path to a colour whose shape steps through the round: a drawing a step was twice as long.
+    const steps = rounds.map(cells => {
+      const bits: Bits = new Map()
+      cells.forEach((one, k) => { for (const [key, f] of one) bits.set(key, code(f > (list[k]!.from ?? 0.55) ? list[k]!.tip : 'b')) })
+      return bits
+    })
+    const always: Bits = new Map([...steps[0]!].filter(([key, c]) => steps.every(one => one.get(key) === c)))
+    const base = strokes(always, palette.length)
+    const shapes = steps.map(bits => strokes(new Map([...bits].filter(([key]) => !always.has(key))), palette.length))
+    const arms = ['b', ...new Set(list.map(one => one.tip))].map(ch => {
+      const ds = shapes.map(one => one[code(ch)] || 'M0 0')
+      const isMoving = ds.some(one => one !== 'M0 0')
+      const sway = isMoving ? `<path d="${ds[0]}"><animate attributeName="d" calcMode="discrete" values="${ds.join(';')}" ${loop!(SWAY_S)}/></path>` : ''
+      const rest = base[code(ch)] ? `<path d="${base[code(ch)]}"/>` : ''
+      return `<g stroke="${colors[ch]}">${tones(ch)}${rest}${sway}</g>`
+    })
+    return paint(ground, [GROUND], x - u, y - u, u) + `<g transform="translate(${r1(x - u)} ${r1(y - u)}) scale(${u})" fill="none" stroke-width="1.08">${arms.join('')}</g>`
+  }
+  // The arms it stands on; no arm's dark edge runs over another of them.
+  const standing = new Set(STAND.flatMap(one => [...tentacle(one.path).keys()]))
+  const stand = (odd: number) => limbs(STAND.filter((_, k) => k % 2 === odd), odd + 1, standing)
+  const free = (side: 'L' | 'R'): string => {
+    const name = reachOf(side)
+    if (!name) return ''
+    const path: Pt[] = REACH[name] as Pt[]
+    const still = name === 'curl' || name === 'wilt' ? 1 : name === 'cap' || name === 'up' ? 0.35 : 0
+    return limbs([{
+      path: side === 'L' ? path : other(path), tip: side === 'L' ? 'a' : 'r', still,
+      from: name === 'chin' ? 0.2 : name === 'cap' ? 0.5 : name === 'hold' || name === 'keys' ? 0.75 : 0.55,
+      rub: name === 'cap' ? [1.4, -0.4] : name === 'chin' && motion !== 'thinking' ? [side === 'L' ? 1 : -1, 0] : undefined,
+    }], side === 'L' ? 0 : 7, [...parts.body.bits.keys(), ...standing])
+  }
+  const legs = `<g>${yOnly(script.legsA)}${stand(0)}</g><g>${yOnly(script.legsB)}${stand(1)}</g>`
+  const arms = `<g>${xy(script.armL)}${free('L')}${draw(parts.armL)}</g><g>${xy(script.armR)}${free('R')}${draw(parts.armR)}</g>`
   // While a tool comes out: a still copy until it is in place, then the moving one.
   const swap = (from: string, to: string) => `<animate attributeName="opacity" calcMode="discrete" values="${from};${to}" keyTimes="0;.55" ${settled}/>`
   const still = (art: string) => (settled ? `<g>${swap('1', '0')}${art}</g>` : '')
@@ -1906,7 +1995,9 @@ export function bigCrabLooks(x: number, y: number, u: number, pose: Pose, landed
       const bits: Bits = new Map()
       for (const [c, r] of FACES[name]!.l) set(bits, face.left + c + 1, face.row + r + 1, 0)
       for (const [c, r] of FACES[name]!.r) set(bits, face.right + c + 1, face.row + r + 1, 0)
-      return `<g class="gz g${k}" pointer-events="none"><g>${step}${under}${paint(bits, [GROUND], x - u, y - u, u)}</g></g>`
+      glint(bits, FACES[name]!.l, face.left, face.row)
+      glint(bits, FACES[name]!.r, face.right, face.row)
+      return `<g class="gz g${k}" pointer-events="none"><g>${step}${under}${paint(bits, [GROUND, '#ffffff'], x - u, y - u, u)}</g></g>`
     })
     .join('')
 }

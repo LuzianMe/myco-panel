@@ -1216,7 +1216,7 @@ function colony(graph: Graph, scene: Scene, area: Box, coarse: number): string {
     if (one?.use === 'edited') out += halo(p.x, p.y, r + 4, color)
   }
 
-  // The crab waits in the middle, Claude orange, until a turn has used notes; when the turn ends it walks
+  // The crab waits in the middle, in its own colours, until a turn has used notes; when the turn ends it walks
   // to them in order, taking on a little of each note's color as it lands. While Claude works it stays put and bobs: a loop looks the same however often the
   // app shows a drawing again, where a walk would restart.
   {
@@ -1861,7 +1861,7 @@ export function draw(graph: Graph, scene: Scene): string {
   let out = ''
   for (const isPanned of [true, false]) {
     canPan = isPanned
-    for (const coarse of [1, 1.5, 2.2, 3.2]) {
+    for (const coarse of [1, 1.5, 2.2, 3.2, 4.4]) {
       out = drawAt(graph, scene, coarse)
       if (out.length <= LIMIT) break
     }
