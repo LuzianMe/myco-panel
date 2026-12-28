@@ -58,8 +58,8 @@ The layout adapts to tall, short, narrow and wide panes.
 
 The map is the fruiting body of the mycelium, framed in a pixel sponge. While Claude works, buds and small mushrooms
 come up around it and spores go to the note in use. When the turn ends, your Myco-Brawn's mini self walks to that turn's
-notes in order; each one paints a part of it in that note's colour, while its body stays orange: it soaks up what it
-read.
+notes in order; each one paints a part of it in that note's colour, an arm's tip, the cap or a
+patch of skin, while its body stays purple: it soaks up what it read.
 
 ## Your Myco-Brawn
 Your Myco-Brawn is the octopus in the pocket. It is called *Brawn* because it is the muscle you can see: it shows the work
@@ -82,8 +82,7 @@ Your Myco-Brawn shows your limits and the cache without you reading a thing.
 ![Five moods in the pocket: tired with z's (5H nearly spent), wilting with a dull cap and spores under a pale haze (7D nearly spent), snow falling and settling on the cap and the floor (cache cooling), frost on the cap and a snow drift on the floor (cache cold), and tired in the frost](assets/moods.png)
 
 - **Tired** when you are on pace to use up the 5-hour limit before it resets: heavy lids, a yawn, z's drifting up.
-- **Wilting** when the same goes for the 7-day limit: a dull cap, twig limbs grown over with mycelium, clouds of
-  spores.
+- **Wilting** when the same goes for the 7-day limit: a dull cap, limp arms, clouds of spores.
 - **Snow** in the last 15 minutes before the prompt cache goes cold, settling on its cap and piling up on the floor.
   **Frost** once the cache is cold: a frosted cap, a full drift, and it keeps still.
 

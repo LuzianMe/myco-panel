@@ -1,6 +1,6 @@
 // Builds pal.html: your Myco-Brawn alone in its pocket, at work through a few of Claude's activities and then waving:
 // your turn. Each step is the panel's own pocket drawing, put in fresh so its animation starts from the beginning.
-//   npx tsx pal.mts [out folder]   then   python3 record-demo.py [out folder] ../../assets/pal.gif pal.html 360 300 300
+//   npx tsx pal.mts [out folder]   then   python3 record-demo.py [out folder] ../../assets/pal.gif pal.html 360 360 300
 import { writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'

@@ -129,7 +129,7 @@ const u = 3.6
 const cell = 494 / 4
 svg += card(1048, poseTop, 494, H - 20 - poseTop, 'Your Myco-Brawn on each tab')
 ;(['used', 'look', 'changes', 'links'] as const).forEach((pose, k) =>
-  (svg += bigCrab(1048 + k * cell + (cell - BIG.cols * u) / 2, poseTop + 44, u, pose, look)))
+  (svg += bigCrab(1048 + k * cell + (cell - BIG.cols * u) / 2, poseTop + 38, u, pose, look)))
 svg += '</svg>'
 
 shoot(svg, 'screens.png', W, H, 1)
