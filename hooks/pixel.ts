@@ -647,12 +647,11 @@ export const POSES = {
     face: { row: 12, left: 11, right: 18 },
     layers: [
       arm(15, 7),
-      // The lens held out in front by its handle, which runs from the rim through the right claw: an arm
-      // like the left one, at the same height, so it reads as held.
+      // The lens held out in front by its handle, whole, so it comes out in one piece; the arm's tip wraps it (`grips`).
       {
         row: 9,
         col: 14,
-        art: ['..mmmmm', '.mhoooom', 'mhoooooom', 'mooooooom', 'mooooooom', 'mooooooom', 'mooooooom.RR', '.mooooomttRRt', '..mmmmm'],
+        art: ['..mmmmm', '.mhoooom', 'mhoooooom', 'mooooooom', 'mooooooom', 'mooooooom', 'mooooooom', '.mooooomtt', '..mmmmm.ttt', '.........ttt'],
       },
     ],
   },
@@ -820,7 +819,7 @@ const REACH = {
   keys: [[10, 16], [6.6, 15.6], [5.4, 17.8], [9.4, 18.2]],
   // Low and out at the side, to pick, push and sweep.
   low: [[10, 16.6], [8, 18], [5.6, 18.6], [6.2, 16.6]],
-  sweep: [[10, 16.6], [7.6, 16.4], [5, 18], [3.6, 20]],
+  sweep: [[10, 16.6], [7.6, 16.2], [5, 17], [3.4, 18.6]],
   up: [[10, 16.6], [6, 16.6], [3, 14], [3, 10]],
   wilt: [[11, 16.6], [7, 17.4], [5, 19.4], [4, 22]],
 } satisfies Record<string, Pt[]>
@@ -1559,6 +1558,8 @@ export function bigCrab(x: number, y: number, u: number, pose: Pose, landed: str
       solid.forEach((row, j) =>
         [...row].forEach((ch, i) => isCap(j, i) && put(lid, i, j - Math.round((open * (isLeft ? far - i : i - hinge)) / (far - hinge)), ch)),
       )
+      // Its dark edge stops at the gills: over them it was a black band across the body.
+      for (const key of parts.body.bits.keys()) if (Math.floor(key / WIDE) > 10) lid.ground.delete(key)
       return draw(lid)
     }
     const stage = (open: number, on: string[]) =>
@@ -1593,7 +1594,7 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
     // The book and the lens come out of it the same way; the scroll out of the left side, down to the left.
     const isLaptop = ['laptop', 'used', 'look', 'changes'].includes(pose)
     const path =
-      pose === 'changes' ? [[4, -7], [4, -7], [4, -7], [3, -5], [1, -2], [0, 0]]
+      pose === 'changes' ? [[5, -7], [5, -7], [5, -7], [3, -5], [1, -2], [0, 0]]
       : pose === 'look' ? [[3, -6], [3, -6], [3, -6], [2, -4], [1, -2], [0, 0]]
       : isLaptop ? [[3, -9], [3, -9], [3, -9], [2, -6], [1, -3], [0, 0]]
       : [[-1, -1], [-2, -3], [-2, -3], [-1, -2], [0, -1], [0, 0]]
@@ -1727,7 +1728,8 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
   }
   const legs = `<g>${yOnly(script.legsA)}${stand(0)}</g><g>${yOnly(script.legsB)}${stand(1)}</g>`
   const arms = `<g>${xy(script.armL)}${free('L')}</g><g>${xy(script.armR)}${free('R')}</g>${faces}`
-  const grips = `<g>${xy(script.armL)}${free('L', 0.72)}</g><g>${xy(script.armR)}${free('R', 0.72)}</g>`
+  // The tips over what it holds: only once the thing is in place, and never moving with it (they flew about loose).
+  const grips = `<g>${settled ? `<animate attributeName="opacity" calcMode="discrete" values="0;1" keyTimes="0;.52" ${settled}/>` : ''}<g>${xy(script.armL)}${free('L', 0.72)}</g><g>${xy(script.armR)}${free('R', 0.72)}</g></g>`
   // While a tool comes out: a still copy until it is in place, then the moving one.
   const swap = (from: string, to: string) => `<animate attributeName="opacity" calcMode="discrete" values="${from};${to}" keyTimes="0;.55" ${settled}/>`
   const still = (art: string) => (settled ? `<g>${swap('1', '0')}${art}</g>` : '')
@@ -1760,15 +1762,15 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
     return `<g>${inPlace ? '' : xOnly(script.walk)}${legs}${moving(draw(jaw))}<g>${xy(script.body)}${skin}${gore}${arms}${lens}${sideHeld}<g>${pull}${still(reach + `<g>${fetch}${bare(parts.held)}</g>`)}${moving(`<g>${crank}${draw(tuck)}${reach}${draw(handle)}</g>`)}</g>${lid}</g>${around}</g>`
   }
   // The legs stay on the ground; the body, with its arms and what it holds, steps above them.
-  const tool = `${reach}<g>${fetch}${lens}</g>${held}<g>${fetch}${screen}${cog}</g>${grips}`
+  const tool = `${reach}<g>${fetch}${lens}</g>${held}<g>${fetch}${screen}${cog}</g>`
   // Writing: the scroll comes out (above); the quill is in the claw already.
-  const inHand = pose === 'changes' ? `${arms}${tool}` : `${arms}<g>${pull}${tool}</g>`
+  const inHand = pose === 'changes' ? `${arms}${tool}${grips}` : `${arms}<g>${pull}${tool}</g>${grips}`
   // While the cache cools it shivers now and then: a one-pixel tremble, two quick ticks every nine seconds or so; the
   // snow falls on, apart. Once cold it is still: a cold session is a quiet one.
   const shiver = loop && mood?.chill === 'cooling' && motion !== 'searching'
     ? `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="0 0;${r1(u)} 0;0 0;${r1(u)} 0;0 0" keyTimes="0;.93;.945;.96;.975" ${loop(9.2)}/>`
     : ''
-  // Snow lying on the floor, behind the pal and still: a few flakes settle first, then it drifts up the colder it
+  // Snow lying on the floor, over the tips of its arms and still: a few flakes settle first, then it drifts up the colder it
   // gets, a full drift once the cache is cold.
   let floorSnow = ''
   if (mood?.chill) {
@@ -1784,7 +1786,7 @@ for (const [key, f] of tentacle([[20.5, 16], [25, 16], [26.6, 12], [25.4, 8.4], 
     }
     floorSnow = paint(bits, mood.chill === 'cold' ? ['#e3f4ff', '#b9dcf0'] : ['#ffffff', '#dfeaf6'], x - 2 * u - h, y + BIG_SIZE.rows * u - 9 * h, h)
   }
-  return `${behindCrab}${floorSnow}<g>${shiver}<g>${inPlace ? '' : xOnly(script.walk)}${legs}<g>${xy(script.body)}${skin}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g></g>${weather}`
+  return `${behindCrab}<g>${shiver}<g>${inPlace ? '' : xOnly(script.walk)}${legs}<g>${xy(script.body)}${skin}${gore}${inHand}${sideHeld}${scratchArm}${lid}</g>${around}</g></g>${floorSnow}${weather}`
 }
 let lensCount = 0
 /** How long the overgrowth after a watering goes on spreading, in seconds; then it holds. */

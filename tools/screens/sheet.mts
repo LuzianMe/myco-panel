@@ -19,6 +19,8 @@ export const cells: [string, object][] = [
   ['Un bocadillo', { snack: { since: 0, isRefused: false, crumbs: 3 } }], ['Ya no quiere más', { snack: { since: 0, isRefused: true } }],
   ['Limpia lo podrido', mess('rot', 0)], ['La telaraña', mess('cobweb', 0)], ['El bicho', mess('bug', 0)], ['Las migas', mess('crumbs', 0)], ['El nudo', mess('knot', 0)], ['El charco', mess('puddle', 0)],
   ['Cansado', { mood: { tired: true } }], ['Marchito', { mood: { wilting: true } }], ['Se enfría', { mood: { chill: 'cooling', chillLeft: 240_000 } }], ['Congelado', { mood: { chill: 'cold' } }],
+  ['Saca el pergamino', run('editing', { toolOut: 0 })], ['Saca el libro', run('reading', { toolOut: 0 })], ['Saca la lupa', run('searching', { toolOut: 0 })], ['Saca la computadora', run('typing', { toolOut: 0 })],
+  ['Algo podrido', mess('rot')], ['Una telaraña', mess('cobweb')], ['Un bicho', mess('bug')], ['Migas en el suelo', mess('crumbs')], ['Un nudo', mess('knot')], ['Un charco', mess('puddle')],
   ['Pintado por las notas', { steps: landed }], ['Un color nuevo', { steps: [...landed.slice(0, 2), { to: names[4]!, at: now - 100, n: 2 }, { to: names[7]!, at: now - 50, n: 2 }] }],
 ]
 const out = cells.map(([name, scene]) => {

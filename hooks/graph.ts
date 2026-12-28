@@ -649,7 +649,6 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   // The harvest, smooth round the crab's pixel steps: the button breaks in through the screen's floor beside the
   // crab, a little bigger, crumbs flying; it is picked into the claw, carried to the face and eaten in three bites;
   // the stub sinks back, and the button fades in again in its place. One loop with the crab's own, so the claw and the cap keep together.
-  let side = ''
   let cap = ''
   if (home.side && loop) {
     const H = HARVEST
@@ -747,7 +746,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     const mid = lift * 0.7
     // Eaten, nothing is left of the cap while the stub sinks; the button fades back in once it is down.
     const back = `<animate attributeName="opacity" ${spline([[0, '1'], [H.sunk, '1'], [H.sunk + 0.01, '0'], [H.sunk + 0.6, '1'], [P, '1']])}/>`
-    // The stem and the crumbs behind the crab; the cap in front of it, so it is held in the claw and eaten before the face.
+    // All of it in front of the crab, whose arms cover the floor: so it is held in the claw and eaten before the face.
     // Crumbs fall from its mouth in the bites. They land where the mess draws them and stay; a snack that leaves none drops none (ones that fell and faded looked like a flash).
     const seed = snack?.crumbs
     const floorY = y + BIG.rows * u
@@ -764,8 +763,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
         return `<g opacity="0"><animate attributeName="opacity" calcMode="linear" values="${shown.map(v => v[1]).join(';')}" keyTimes="${shown.map(v => t(v[0])).join(';')}" ${timing}/><g>${sideways}<g>${down}${one.art}</g></g></g>`
       })
       .join('')
-    side = stem + crumbs
-    cap = `<g>${motion}<g>${carry}<g transform="translate(0 ${n(-mid)})"><g>${size}<g transform="translate(${n(-base.x)} ${n(-base.y + mid)})">${refused ? home.side.svg + wilt : `${biteMask}<g mask="url(#${biteId})"><g>${back}${home.side.svg}</g></g>`}</g></g></g></g></g>${falling}`
+    cap = `${stem}${crumbs}<g>${motion}<g>${carry}<g transform="translate(0 ${n(-mid)})"><g>${size}<g transform="translate(${n(-base.x)} ${n(-base.y + mid)})">${refused ? home.side.svg + wilt : `${biteMask}<g mask="url(#${biteId})"><g>${back}${home.side.svg}</g></g>`}</g></g></g></g></g>${falling}`
   }
   // Watering: the overgrowth, across the whole screen, behind the crab; the late ones come up in front of it.
   let grown = { back: '', front: '' }
@@ -776,7 +774,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
     grown = overgrowth(glass, x + 30.5 * u, y + BIG.rows * u, u, since, loop !== undefined, 1, outer)
   }
   const mess = scene.mess ? messy(scene.mess.kind ?? 'rot', x, y, u, d, glass, scene.mess.seed, cleaning, !scene.isStill) : { back: '', front: '' }
-  const shell = `<g class="pocket" transform="${scale}">${home.svg}${view}${grown.back}${mess.back}${side}</g>${together}`
+  const shell = `<g class="pocket" transform="${scale}">${home.svg}${view}${grown.back}${mess.back}</g>${together}`
   if (atRest && typed === undefined)
     return shell + GAZE_FROM + `<g transform="${scale}">${crab}${cap}${mess.front}${looking(ex, ey, u, x, y, ahead[0]!.landed, loop)}</g>` + GAZE_TO
   return shell + `<g transform="${scale}">${crab}${cap}${grown.front}${mess.front}</g>`
@@ -867,7 +865,7 @@ function messy(kind: MessKind, x: number, y: number, u: number, d: number, glass
       set(bits, c + 1, 9 - tops[c]! - stalk, 5)
     }
     const [left, top] = [x + 9 * u - wide * d, floor - 10 * d]
-    if (cleaning === undefined) return { back: paint(bits, colors, left, top, d), front: '' }
+    if (cleaning === undefined) return { back: '', front: paint(bits, colors, left, top, d) }
     // Swept off to the left in clumps of three columns, the nearest first.
     const groups = Math.ceil(wide / 3)
     let back = ''
@@ -877,7 +875,7 @@ function messy(kind: MessKind, x: number, y: number, u: number, d: number, glass
       const at = CLEAN.from + ((CLEAN.gone - CLEAN.from - 0.5) * k) / Math.max(1, groups - 1)
       back += `<g>${track('translate', [[at, '0 0'], [at + 0.5, `${n(-3 * d)} ${n(d)}`]])}${track('opacity', [[at, '1'], [at + 0.5, '0']])}${paint(part, colors, left, top, d)}</g>`
     }
-    return { back: back + glints(left + (wide * d) / 2, floor - 3 * d, CLEAN.gone), front: '' }
+    return { back: '', front: back + glints(left + (wide * d) / 2, floor - 3 * d, CLEAN.gone) }
   }
 
   if (kind === 'bug') {
@@ -994,7 +992,7 @@ function messy(kind: MessKind, x: number, y: number, u: number, d: number, glass
     const thread = (from: number, to: number) => `<rect x="${n(ax - d / 4)}" y="${n(from)}" width="${n(d / 2)}" height="${n(to - from)}" fill="${colors[0]}"/>`
     if (cleaning === undefined) {
       const sway = alive ? `<animateTransform attributeName="transform" type="rotate" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1" values="-5 ${n(ax)} ${n(glass.y)};5 ${n(ax)} ${n(glass.y)};-5 ${n(ax)} ${n(glass.y)}" keyTimes="0;.5;1" ${loopFor(3.4)}/>` : ''
-      return { back: `<g>${sway}${thread(glass.y, ballTop + d)}${ball}</g>`, front: '' }
+      return { back: '', front: `<g>${sway}${thread(glass.y, ballTop + d)}${ball}</g>` }
     }
     // Grabbed at 1.1 and pulled down: it stretches taut and the tangle pulls out straight; at 2.1 it snaps, the top
     // flying up into the ceiling, the rest dropping away.
@@ -1006,7 +1004,7 @@ function messy(kind: MessKind, x: number, y: number, u: number, d: number, glass
       `<g>${track('opacity', [[1.3, '1'], [2.0, '0']])}${ball}</g>` +
       `<g opacity="0">${track('opacity', [[1.3, '0'], [2.0, '1']])}${thread(ballTop - d, ballTop + 10 * d)}</g>${thread(glass.y + threadLen * 0.85, ballTop)}</g></g></g></g>`
     const snap = `<g opacity="0">${track('opacity', [[2.08, '0'], [2.12, '1'], [2.4, '0']])}${fromArt(['1.1.1', '.....', '1...1', '.....', '1.1.1'], ['#000', CREAM], ax - 2.5 * d, glass.y + threadLen * 0.85 - 2.5 * d)}</g>`
-    return { back: top + rest + snap, front: glints(ax, ballTop + 6 * d, 3.0) }
+    return { back: '', front: top + rest + snap + glints(ax, ballTop + 6 * d, 3.0) }
   }
 
   // The puddle: on the floor at the right, a ripple spreading now and then.
@@ -1024,7 +1022,7 @@ function messy(kind: MessKind, x: number, y: number, u: number, d: number, glass
   const ripple = (begin: string, dur: string) =>
     `<ellipse cx="${n(cx + 2 * d)}" cy="${n(cy - d / 2)}" rx="${n(d)}" ry="${n(d / 3)}" fill="none" stroke="#cfe8fb" stroke-width="${n(d / 3)}" opacity="0">` +
     `<animate attributeName="rx" values="${n(d)};${n(8 * d)}" ${begin} ${dur}/><animate attributeName="ry" values="${n(d / 3)};${n(1.3 * d)}" ${begin} ${dur}/><animate attributeName="opacity" values="0;.8;0" keyTimes="0;.2;1" ${begin} ${dur}/></ellipse>`
-  if (cleaning === undefined) return { back: pool + (alive ? ripple('begin="0s"', 'dur="3.2s" repeatCount="indefinite"') : ''), front: '' }
+  if (cleaning === undefined) return { back: '', front: pool + (alive ? ripple('begin="0s"', 'dur="3.2s" repeatCount="indefinite"') : '') }
   // Stomped at 0.9, 1.7 and 2.5: each splashes drops up and out, and it shrinks; the wet spot fades.
   const shrink = track('scale', [[0.9, '1 1'], [1.0, '.7 .8'], [1.7, '.7 .8'], [1.8, '.4 .6'], [2.5, '.4 .6'], [2.7, '0 0']])
   const back = `<g transform="translate(${n(cx)} ${n(cy)})"><g>${shrink}<g transform="translate(${n(-cx)} ${n(-cy)})">${pool}</g></g></g>`
@@ -1036,7 +1034,7 @@ function messy(kind: MessKind, x: number, y: number, u: number, d: number, glass
       }),
     )
     .join('')
-  return { back, front: drops + glints(cx, floor - 2 * d, 2.9) }
+  return { back: '', front: back + drops + glints(cx, floor - 2 * d, 2.9) }
 }
 
 /** The way from the eyes to a point `dx, dy` away, as GAZES counts it. */
