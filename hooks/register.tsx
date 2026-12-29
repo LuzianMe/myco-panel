@@ -83,8 +83,8 @@ async function leave($: EngineInterface, kind: MessKind) {
 /** The snack and the mess as a drawing takes them. */
 const snackOf = (one: { at: number; isRefused: boolean }, now: number, isRunning: boolean) =>
   !isRunning && one.at > 0 && now - one.at < SNACK_MS ? { since: (now - one.at) / 1000, isRefused: one.isRefused } : undefined
-const messOf = (one: Mess, now: number, isRunning: boolean) =>
-  one.seed ? { kind: one.kind, seed: one.seed, cleaning: one.cleanAt && !isRunning ? (now - one.cleanAt) / 1000 : undefined } : undefined
+const messOf = (one: Mess, now: number) =>
+  one.seed ? { kind: one.kind, seed: one.seed, cleaning: one.cleanAt ? (now - one.cleanAt) / 1000 : undefined } : undefined
 async function snackNow($: EngineInterface) {
   const now = await $.clock.now()
   if (await read($, runningAtom)) return
@@ -102,9 +102,10 @@ async function snackNow($: EngineInterface) {
   // One more drawing once it is over, so the button is back at rest.
   $.clock.after(SNACK_MS + 150, () => void update($, settledAtom, k => k + 1))
 }
+/** Works while Claude does too: the drawing shows the cleaning in place of the work for its few seconds. */
 async function cleanNow($: EngineInterface) {
   const mess = await read($, messAtom)
-  if (!mess.seed || mess.cleanAt || (await read($, runningAtom))) return
+  if (!mess.seed || mess.cleanAt) return
   const now = await $.clock.now()
   await update($, messAtom, () => ({ ...mess, cleanAt: now }))
   $.clock.after(CLEAN_S * 1000 + 150, () => void update($, messAtom, () => ({ kind: 'rot', seed: 0, cleanAt: 0 })))
@@ -1156,7 +1157,9 @@ export const register: Register = (on, options) => {
       await read($, waveAtom)
       const isReady = (await read($, readyAtom)) || now - wavedAt < WAVE_MS
       const together = startedAt ? togetherText(now - startedAt) : undefined
-      const shape = `${width}x${height} ${isRunning} ${activity} ${usageLine.map(one => one.value + one.detail).join()} ${together}`
+      // A clean-up starting or ending shows at once, also in the middle of a walk.
+      const { cleanAt } = await read($, messAtom)
+      const shape = `${width}x${height} ${isRunning} ${activity} ${cleanAt} ${usageLine.map(one => one.value + one.detail).join()} ${together}`
       const isWalking = !isStill && rest > now
       const map =
         isWalking && held?.until === rest && held.shape === shape
@@ -1170,7 +1173,7 @@ export const register: Register = (on, options) => {
             toolOut: isRunning ? toolOutAt(activity, now) : undefined,
             scratch: scratchAt(await read($, scratchAtom), now, isRunning),
             snack: snackOf(await read($, snackAtom), now, isRunning),
-            mess: messOf(await read($, messAtom), now, isRunning),
+            mess: messOf(await read($, messAtom), now),
             usage: usageLine,
             mood: await moodNow($, now, isRunning),
             pal: (await palFirstOf($)) && palName,
@@ -1615,7 +1618,7 @@ export const register: Register = (on, options) => {
         const home = drawPocket(graph, {
           steps, used: [], trail: [], isRunning, activity: isRunning ? activity : undefined,
           toolOut: isRunning ? toolOutAt(activity, now) : undefined, scratch, isStill, width: pocketWidth, height: pocketRoom, now,
-          snack: snackOf(await read($, snackAtom), now, isRunning), mess: messOf(await read($, messAtom), now, isRunning),
+          snack: snackOf(await read($, snackAtom), now, isRunning), mess: messOf(await read($, messAtom), now),
           label: path => path, title: '', notes: undefined, checkedAt: '', toLookAt: undefined, ask: '',
           typing: typing >= 0 && !isRunning ? typing / 6 : undefined, isReady, mood: await moodNow($, now, isRunning),
         })

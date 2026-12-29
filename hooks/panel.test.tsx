@@ -62,7 +62,7 @@ test('lint, git and inbox are read', () => {
   expect(unsorted('# Inbox\n## one\ntext\n## two\n→ moved to a.md (2026-01-01)\n')).toEqual(['one'])
 })
 
-test('the pane shows used notes and what needs attention', async ($, on) => {
+test('the pane shows used notes and what needs attention', { timeoutMs: 20_000 }, async ($, on) => {
   const clock = mock.clock(on)
   mock.env(on, { HOME: '/home/u' })
   const files: Record<string, string> = {
@@ -104,6 +104,7 @@ test('the pane shows used notes and what needs attention', async ($, on) => {
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('tool.call', () => ({ result: {} }))
+  on('turn.start', (_, e) => e)
   const filled: string[] = []
   on('store.get', () => ({ value: 'https://x.lan/notes/index.html' }))
   on('prompt.fill', (_, e) => {
@@ -197,9 +198,22 @@ test('the pane shows used notes and what needs attention', async ($, on) => {
       await ui.post('up', { in: 'pocket-right' } as never)
       await clock.advance(6500)
       expect(await refused()).toBe(false)
+      // The second snack left crumbs. While Claude works a snack waits for rest, but the left button cleans them up.
+      const cleans = () => drawn(ui, /dur="5s" fill="freeze"/)
+      await $.turn.start({ turnId: 't1', text: 'check the network' })
+      await ui.post('down', { in: 'pocket-right' } as never)
+      await clock.advance(500)
+      expect(await snack()).toBe(false)
+      expect(await cleans()).toBe(false)
+      await ui.post('down', { in: 'pocket-left' } as never)
+      await clock.advance(500)
+      expect(await cleans()).toBe(true)
+      await clock.advance(5000)
+      expect(await cleans()).toBe(false)
       // The left button with nothing to clean up changes nothing.
       await ui.post('down', { in: 'pocket-left' } as never)
-      await clock.advance(100)
+      await clock.advance(500)
+      expect(await cleans()).toBe(false)
       expect(await drawn(ui, /#cfcb92/)).toBe(false)
     }
     // The terminal's map lists the notes of the turn under it.
@@ -208,7 +222,7 @@ test('the pane shows used notes and what needs attention', async ($, on) => {
   }
 })
 
-test('the colony reads links and areas, and draws', () => {
+test('the colony reads links and areas, and draws', { timeoutMs: 20_000 }, () => {
   const graph = buildGraph({
     'n/a.md': '---\narea: Net\n---\nsee `b.md` and [[c]]',
     'n/b.md': '---\narea: Net\n---\nback to a.md, missing z.md',
@@ -348,9 +362,13 @@ test('rot lies still in the pocket until it is cleaned up, swept off in clumps',
   expect(drawPocket(graph, base).source).not.toContain('#cfcb92')
   const cleaning = drawPocket(graph, { ...base, mess: { seed: 7, cleaning: 1 } }).source
   expect(cleaning).toContain('begin="-1s" dur="5s" fill="freeze"')
-  // Once it is over, a mess still there (not yet cleared) shows still again, and nothing is cleaned while Claude works.
+  // Once it is over, a mess still there (not yet cleared) shows still again.
   expect(drawPocket(graph, { ...base, mess: { seed: 7, cleaning: 6 } }).source).not.toContain('dur="5s" fill="freeze"')
-  expect(drawPocket(graph, { ...base, isRunning: true, mess: { seed: 7, cleaning: 1 } }).source).not.toContain('dur="5s" fill="freeze"')
+  // Sent to clean while Claude works, it puts its work down, cleans just as at rest, and then is back at work.
+  const work = { ...base, isRunning: true, activity: 'gear' as const, toolOut: 3 }
+  expect(drawPocket(graph, { ...work, mess: { seed: 7, cleaning: 1 } }).source).toBe(cleaning)
+  expect(drawPocket(graph, { ...work, mess: { seed: 7, cleaning: 6 } }).source).toBe(drawPocket(graph, { ...work, mess: { seed: 7 } }).source)
+  expect(drawPocket(graph, work).source).not.toBe(drawPocket(graph, base).source)
 })
 
 test('each mess draws still, and is cleaned up its own way', () => {

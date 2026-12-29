@@ -474,6 +474,9 @@ export let mapCrab: { left: number; top: number; width: number; height: number }
 
 /** The big crab at rest, in idle, standing on the floor of `area`: at its right, or in the middle. */
 function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middle' = 'right', most = 10, spill = 0): string {
+  // Sent to clean up while Claude works: it puts its work down, cleans as at rest, and is back at work once it is over.
+  if (scene.isRunning && scene.mess?.cleaning !== undefined && scene.mess.cleaning < CLEAN_S)
+    scene = { ...scene, isRunning: false, activity: undefined, toolOut: undefined, snack: undefined, scratch: undefined, isReady: false }
   // The map is drawn zoomed; the crab is drawn in screen pixels, so each of its pixels covers whole ones and no seam
   // shows between its parts.
   const k = scene.width / Math.round(scene.width / ZOOM)
@@ -498,7 +501,7 @@ function idleCrab(graph: Graph, scene: Scene, area: Box, align: 'right' | 'middl
   // At rest the person can give it the same snack (holding the right button), once; overfed, it refuses it.
   const snack = !scene.isStill && !scene.isRunning && scene.snack && scene.snack.since >= 0 && scene.snack.since < HARVEST.loop ? scene.snack : undefined
   const fixing = (!scene.isStill && scene.isRunning && scene.activity === 'shell') || snack !== undefined
-  // Cleaning up the rot (the left button), at rest.
+  // Cleaning up the mess (the left button), at rest or in the middle of work (above).
   const cleaning = !scene.isStill && !scene.isRunning && !snack && scene.mess?.cleaning !== undefined && scene.mess.cleaning < CLEAN_S ? scene.mess.cleaning : undefined
   // A one-off (the snack, the cleaning) starts the crab's loops from its own beginning.
   const oneOff = snack?.since ?? cleaning
